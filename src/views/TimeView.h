@@ -76,9 +76,6 @@ public:
             display.setFont(&FreeSans12pt7b);
             drawCentered(display, dateWithoutWeekday().c_str(), 368);
 
-            // Timezone at the bottom
-            display.setFont(&FreeSans9pt7b);
-            drawCentered(display, timezone.c_str(), 415);
             display.setFont();
 
         } while (display.nextPage());

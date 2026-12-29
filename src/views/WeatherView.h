@@ -14,6 +14,7 @@
 #include <Fonts/FreeSans18pt7b.h>      // Location
 #include <Fonts/FreeSans12pt7b.h>      // Condition text
 #include <Fonts/FreeSans9pt7b.h>       // Labels and small text
+#include <Fonts/FreeSansBold9pt7b.h>   // Day names
 
 class WeatherView : public View {
 private:
@@ -232,19 +233,18 @@ public:
             // === COLUMN 1: Current Conditions (full height, no border) ===
             int16_t col1X = margin;
 
-            // Time at top
+            // When the data on screen was measured, so its age is visible
             display.setFont(&FreeSans9pt7b);
             display.setTextColor(GxEPD_BLACK);
-            display.getTextBounds(currentTime.c_str(), 0, 0, &x1, &y1, &w, &h);
+            String asOf = String("As of ") + currentTime;
+            display.getTextBounds(asOf.c_str(), 0, 0, &x1, &y1, &w, &h);
             display.setCursor(col1X + (colWidth - w) / 2, topY + 20);
-            display.print(currentTime.c_str());
+            display.print(asOf.c_str());
 
-            // Location below time
-            display.setFont();
-            display.setTextSize(1);
-            String shortLocation = location.length() > 18 ? location.substring(0, 18) : location;
+            // Location below it
+            String shortLocation = fitText(display, location, colWidth - 4);
             display.getTextBounds(shortLocation.c_str(), 0, 0, &x1, &y1, &w, &h);
-            display.setCursor(col1X + (colWidth - w) / 2, topY + 35);
+            display.setCursor(col1X + (colWidth - w) / 2, topY + 41);
             display.print(shortLocation.c_str());
 
             // Weather icon (centered, 64x64)
@@ -270,18 +270,17 @@ public:
             display.setTextColor(GxEPD_BLACK);
             drawTemperature(display, temperature, col2X + colWidth / 2, topY + 90, 6, 2, GxEPD_BLACK);
 
-            // Feels like below (smaller, red)
-            display.setFont();
-            display.setTextSize(1);
-            display.setTextColor(GxEPD_RED);
-            snprintf(detailsStr, sizeof(detailsStr), "Feels %d", feelsLike);
+            // Feels like below
+            display.setFont(&FreeSans9pt7b);
+            display.setTextColor(GxEPD_BLACK);
+            snprintf(detailsStr, sizeof(detailsStr), "Feels like %d", feelsLike);
             display.getTextBounds(detailsStr, 0, 0, &x1, &y1, &w, &h);
-            display.setCursor(col2X + (colWidth - w) / 2, topY + 112);
+            display.setCursor(col2X + (colWidth - w) / 2, topY + 120);
             display.print(detailsStr);
 
-            // High/Low below feels like (format: "LOW - HIGH")
+            // Today's low and high below that
             if (dailyCount > 0) {
-                snprintf(detailsStr, sizeof(detailsStr), "%d - %d", daily[0].low, daily[0].high);
+                snprintf(detailsStr, sizeof(detailsStr), "Low %d  High %d", daily[0].low, daily[0].high);
                 display.getTextBounds(detailsStr, 0, 0, &x1, &y1, &w, &h);
                 display.setCursor(col2X + (colWidth - w) / 2, topY + 145);
                 display.print(detailsStr);
@@ -432,11 +431,9 @@ public:
             display.print(detailsStr);
 
             if (windGust > windSpeed) {
-                display.setFont();
-                display.setTextSize(1);
                 snprintf(detailsStr, sizeof(detailsStr), "Gust %d", windGust);
                 display.getTextBounds(detailsStr, 0, 0, &x1, &y1, &w, &h);
-                display.setCursor(windTextCenterX - w / 2, topY + 62);
+                display.setCursor(windTextCenterX - w / 2, topY + 68);
                 display.print(detailsStr);
             }
 
@@ -573,24 +570,21 @@ public:
                     display.setTextColor(GxEPD_BLACK);
                     drawTemperature(display, hourly[i].temperature, centerX, tempY + 18, 3, 1, GxEPD_BLACK);
 
-                    // Draw precipitation below temperature (in red, smaller)
+                    // Chance of rain below the temperature. The % sign is
+                    // what tells it apart from the temperature above it.
+                    display.setFont(&FreeSans9pt7b);
+                    display.setTextColor(GxEPD_BLACK);
                     if (hourly[i].precipitation > 0) {
-                        display.setFont();
-                        display.setTextSize(1);
-                        display.setTextColor(GxEPD_RED);
                         snprintf(detailsStr, sizeof(detailsStr), "%d%%", hourly[i].precipitation);
                         display.getTextBounds(detailsStr, 0, 0, &x1, &y1, &w, &h);
-                        display.setCursor(centerX - w/2, tempY + 30);
+                        display.setCursor(centerX - w/2, tempY + 36);
                         display.print(detailsStr);
                     }
 
-                    // Draw time at bottom (x-axis label - shortened format "1 AM")
-                    display.setFont();
-                    display.setTextSize(1);
-                    display.setTextColor(GxEPD_BLACK);
+                    // Hour along the bottom ("1 AM")
                     String shortTime = shortenTime(hourly[i].time);
                     display.getTextBounds(shortTime.c_str(), 0, 0, &x1, &y1, &w, &h);
-                    display.setCursor(centerX - w/2, graphStartY + graphHeight - 5);
+                    display.setCursor(centerX - w/2 - x1, graphStartY + graphHeight + 4);
                     display.print(shortTime.c_str());
                 }
             }
@@ -611,35 +605,31 @@ public:
                     // Draw rounded red box for each day
                     display.drawRoundRect(boxX, forecastY, forecastBoxWidth, forecastBoxHeight, cornerRadius, GxEPD_RED);
 
-                    // Day of week (centered, red title)
-                    display.setFont();
-                    display.setTextSize(1);
-                    display.setTextColor(GxEPD_RED);
+                    // Day of week, bold
+                    display.setFont(&FreeSansBold9pt7b);
+                    display.setTextColor(GxEPD_BLACK);
                     String dayShort = daily[i].dayOfWeek.substring(0, 3);
                     display.getTextBounds(dayShort.c_str(), 0, 0, &x1, &y1, &w, &h);
-                    display.setCursor(boxX + (forecastBoxWidth - w) / 2, forecastY + 10);
+                    display.setCursor(boxX + (forecastBoxWidth - w) / 2 - x1, forecastY + 17);
                     display.print(dayShort.c_str());
 
                     // Weather icon (centered, use medium 36x36)
                     int16_t dayIconX = boxX + (forecastBoxWidth - 36) / 2;
-                    WeatherIcons::drawIcon(display, daily[i].icon.c_str(), dayIconX, forecastY + 18, 36);
+                    WeatherIcons::drawIcon(display, daily[i].icon.c_str(), dayIconX, forecastY + 19, 36);
 
                     // Temperature (centered, below icon, format: "LOW - HIGH")
                     display.setFont(&FreeSans9pt7b);
                     display.setTextColor(GxEPD_BLACK);
                     snprintf(tempStr, sizeof(tempStr), "%d - %d", daily[i].low, daily[i].high);
                     display.getTextBounds(tempStr, 0, 0, &x1, &y1, &w, &h);
-                    display.setCursor(boxX + (forecastBoxWidth - w) / 2, forecastY + 72);
+                    display.setCursor(boxX + (forecastBoxWidth - w) / 2, forecastY + 70);
                     display.print(tempStr);
 
-                    // Rain/Snow percentage if > 0
+                    // Chance of rain or snow, if any
                     if (daily[i].precipitation > 0) {
-                        display.setFont();
-                        display.setTextSize(1);
-                        display.setTextColor(GxEPD_BLACK);
                         snprintf(detailsStr, sizeof(detailsStr), "%d%%", daily[i].precipitation);
                         display.getTextBounds(detailsStr, 0, 0, &x1, &y1, &w, &h);
-                        display.setCursor(boxX + (forecastBoxWidth - w) / 2, forecastY + 85);
+                        display.setCursor(boxX + (forecastBoxWidth - w) / 2, forecastY + 88);
                         display.print(detailsStr);
                     }
                     display.setFont();
