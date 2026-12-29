@@ -38,6 +38,11 @@ private:
 
     // Auto-cycling timer
     unsigned long lastPageChange;
+
+    // Hash of the articles held, and of the articles last drawn. Equal means
+    // a redraw would show the same news.
+    uint32_t dataSignature;
+    uint32_t renderedSignature;
     unsigned long pageChangeInterval;
 
     // Formats a UTC ISO timestamp as a local date and time.
@@ -136,7 +141,8 @@ private:
 
 public:
     NewsView() : dataFetched(false), lastFetchOk(false), articleCount(0), currentPage(0), articlesPerPage(5),
-                 lastPageChange(0), pageChangeInterval(120000) {} // 120 seconds (2 minutes)
+                 lastPageChange(0), dataSignature(0), renderedSignature(0),
+                 pageChangeInterval(5UL * 60UL * 1000UL) {} // a page turn is a full refresh, so not often
 
     void render(EpdDisplay& display) override {
         display.setFullWindow();
@@ -146,10 +152,7 @@ public:
             resetText(display);
 
             if (!dataFetched) {
-                // Show loading message
-                display.setTextColor(GxEPD_BLACK);
-                display.setTextSize(2);
-                drawCentered(display, "Loading news...", display.height() / 2);
+                drawNoData(display, "Loading news...");
                 continue;
             }
 
@@ -177,16 +180,29 @@ public:
             formatDateTime(timestamp, dateStr, timeStr);
             int totalPages = (articleCount + articlesPerPage - 1) / articlesPerPage;
 
-            String headerRight = dateStr + ", " + timeStr;
+            char pageStr[32] = "";
             if (totalPages > 1) {
-                char pageStr[32];
-                snprintf(pageStr, sizeof(pageStr), "Page %d of %d    ", currentPage + 1, totalPages);
-                headerRight = String(pageStr) + headerRight;
+                snprintf(pageStr, sizeof(pageStr), "Page %d of %d", currentPage + 1, totalPages);
+            }
+
+            int16_t rightEdge = 800 - margin - 2;
+            String headerRight;
+            if (staleNotice.length() > 0) {
+                // The news is out of date: a notice saying since when takes
+                // the place of the fetch time.
+                display.setFont(&FreeSansBold9pt7b);
+                int16_t noticeWidth = textWidth(display, staleNotice) + 14;
+                drawNotice(display, staleNotice, rightEdge, margin - 2, 400, NOTICE_RIGHT);
+                rightEdge -= noticeWidth + 12;
+                headerRight = pageStr;
+            } else {
+                headerRight = dateStr + ", " + timeStr;
+                if (totalPages > 1) headerRight = String(pageStr) + "    " + headerRight;
             }
 
             display.setFont(&FreeSans9pt7b);
             display.setTextColor(GxEPD_BLACK);
-            int16_t headerRightX = 800 - margin - 2 - textWidth(display, headerRight);
+            int16_t headerRightX = rightEdge - textWidth(display, headerRight);
             display.setCursor(headerRightX, margin + 18);
             display.print(headerRight.c_str());
 
@@ -308,6 +324,8 @@ public:
             }
 
         } while (display.nextPage());
+
+        if (dataFetched) renderedSignature = dataSignature;
     }
 
     // Cycle to next page of articles
@@ -348,9 +366,6 @@ public:
     void update() override {
         Serial.println("NewsView: Fetching news data...");
 
-        // Reset to first page when fetching new data
-        resetPage();
-
         JsonDocument doc;
         if (!Api::fetchJson("/news", doc)) {
             lastFetchOk = false;
@@ -374,6 +389,20 @@ public:
             articleCount++;
         }
 
+        // Different news starts again from the first page. The same news
+        // keeps the page that is on screen.
+        uint32_t signature = HASH_SEED;
+        for (int i = 0; i < articleCount; i++) {
+            signature = hashText(signature, articles[i].title);
+            signature = hashText(signature, articles[i].description);
+            signature = hashText(signature, articles[i].source);
+            signature = hashText(signature, articles[i].publishedAt);
+        }
+        if (!dataFetched || signature != dataSignature) {
+            resetPage();
+        }
+        dataSignature = signature;
+
         dataFetched = true;
         lastFetchOk = true;
         Serial.println("News data parsed successfully!");
@@ -390,6 +419,10 @@ public:
         return lastFetchOk;
     }
 
+    bool contentChanged() override {
+        return dataSignature != renderedSignature;
+    }
+
     unsigned long refreshIntervalMs() override {
         return 60UL * 60UL * 1000UL;
     }
@@ -401,8 +434,9 @@ public:
     void onActivate() override {
         Serial.println("NewsView activated");
 
-        // The main loop fetches fresh data right after switching views.
-        lastPageChange = millis();
+        // Switching to the news always starts at the first page. The main
+        // loop fetches fresh data right after switching views.
+        resetPage();
     }
 };
 

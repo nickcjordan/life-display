@@ -168,10 +168,7 @@ public:
             resetText(display);
 
             if (!dataFetched) {
-                // Show loading message
-                display.setTextColor(GxEPD_BLACK);
-                display.setTextSize(2);
-                drawCentered(display, "Loading weather data...", display.height() / 2);
+                drawNoData(display, "Loading weather data...");
                 continue;
             }
 
@@ -207,19 +204,26 @@ public:
             // === COLUMN 1: Current Conditions (full height, no border) ===
             int16_t col1X = margin;
 
-            // When the data on screen was measured, so its age is visible
-            display.setFont(&FreeSans9pt7b);
-            display.setTextColor(GxEPD_BLACK);
-            String asOf = String("As of ") + currentTime;
-            display.getTextBounds(asOf.c_str(), 0, 0, &x1, &y1, &w, &h);
-            display.setCursor(col1X + (colWidth - w) / 2, topY + 20);
-            display.print(asOf.c_str());
+            if (staleNotice.length() > 0) {
+                // The data is out of date: a notice saying since when takes
+                // the place of the two lines below.
+                drawNotice(display, staleNotice, col1X + colWidth / 2, topY + 4, colWidth, NOTICE_CENTER);
+                display.setFont(&FreeSans9pt7b);
+            } else {
+                // When the data on screen was measured, so its age is visible
+                display.setFont(&FreeSans9pt7b);
+                display.setTextColor(GxEPD_BLACK);
+                String asOf = String("As of ") + currentTime;
+                display.getTextBounds(asOf.c_str(), 0, 0, &x1, &y1, &w, &h);
+                display.setCursor(col1X + (colWidth - w) / 2, topY + 20);
+                display.print(asOf.c_str());
 
-            // Location below it
-            String shortLocation = fitText(display, location, colWidth - 4);
-            display.getTextBounds(shortLocation.c_str(), 0, 0, &x1, &y1, &w, &h);
-            display.setCursor(col1X + (colWidth - w) / 2, topY + 41);
-            display.print(shortLocation.c_str());
+                // Location below it
+                String shortLocation = fitText(display, location, colWidth - 4);
+                display.getTextBounds(shortLocation.c_str(), 0, 0, &x1, &y1, &w, &h);
+                display.setCursor(col1X + (colWidth - w) / 2, topY + 41);
+                display.print(shortLocation.c_str());
+            }
 
             // Weather icon (centered, 64x64)
             int16_t iconX = col1X + (colWidth - 64) / 2;

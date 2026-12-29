@@ -26,9 +26,9 @@ inline void begin() {
 }
 
 // Parses an ISO 8601 UTC timestamp ("2026-01-19T13:28:38.000Z"; seconds and
-// anything after them are optional) and fills `out` with the local time.
+// anything after them are optional) into seconds since 1970 UTC.
 // Returns false, leaving `out` untouched, if the text is not a timestamp.
-inline bool fromIsoUtc(const char* iso, struct tm& out) {
+inline bool epochFromIsoUtc(const char* iso, time_t& out) {
     if (iso == nullptr) return false;
 
     int year, month, day, hour, minute, second = 0;
@@ -53,7 +53,16 @@ inline bool fromIsoUtc(const char* iso, struct tm& out) {
     long dayOfEra = yearOfEra * 365 + yearOfEra / 4 - yearOfEra / 100 + dayOfYear;
     long long days = era * 146097LL + dayOfEra - 719468LL;
 
-    time_t epoch = (time_t)(days * 86400LL + hour * 3600L + minute * 60L + second);
+    out = (time_t)(days * 86400LL + hour * 3600L + minute * 60L + second);
+    return true;
+}
+
+// Parses an ISO 8601 UTC timestamp, as epochFromIsoUtc does, and fills `out`
+// with the local time. Returns false, leaving `out` untouched, if the text
+// is not a timestamp.
+inline bool fromIsoUtc(const char* iso, struct tm& out) {
+    time_t epoch;
+    if (!epochFromIsoUtc(iso, epoch)) return false;
     return localtime_r(&epoch, &out) != nullptr;
 }
 

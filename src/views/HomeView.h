@@ -40,6 +40,11 @@ private:
     String updatedAt;   // local time, e.g. "3:07 PM"
     String timestamp;   // the same moment, ISO 8601 UTC
 
+    // The API's hash of everything this screen shows, and the hash of what
+    // was last drawn. Equal means a redraw would change nothing.
+    String contentHash;
+    String renderedHash;
+
     // Current weather. hasWeather is false when the API had none to give.
     bool hasWeather;
     String condition;
@@ -262,9 +267,7 @@ public:
             resetText(display);
 
             if (!dataFetched) {
-                display.setTextColor(GxEPD_BLACK);
-                display.setTextSize(2);
-                drawCentered(display, "Loading...", display.height() / 2);
+                drawNoData(display, "Loading...");
                 continue;
             }
 
@@ -278,9 +281,15 @@ public:
             display.setCursor(16, 94);
             display.print(monthDay.c_str());
 
-            display.setFont(&FreeSans9pt7b);
-            display.setCursor(16, 124);
-            display.print((String("Updated ") + updatedAt).c_str());
+            // When the screen was last drawn or, if the data is out of
+            // date, a notice saying since when.
+            if (staleNotice.length() > 0) {
+                drawNotice(display, staleNotice, 16, 107, 300, NOTICE_LEFT);
+            } else {
+                display.setFont(&FreeSans9pt7b);
+                display.setCursor(16, 124);
+                display.print((String("Updated ") + updatedAt).c_str());
+            }
 
             drawCurrentWeather(display);
             drawRule(display, 140);
@@ -290,6 +299,8 @@ public:
 
             display.setFont();
         } while (display.nextPage());
+
+        if (dataFetched) renderedHash = contentHash;
     }
 
     void update() override {
@@ -305,6 +316,7 @@ public:
         monthDay = text(doc["date"]["monthDay"]);
         updatedAt = text(doc["time"]);
         timestamp = text(doc["timestamp"]);
+        contentHash = text(doc["contentHash"]);
 
         JsonObjectConst weather = doc["weather"];
         hasWeather = !weather.isNull();
@@ -361,6 +373,10 @@ public:
 
     bool lastUpdateSucceeded() override {
         return lastFetchOk;
+    }
+
+    bool contentChanged() override {
+        return contentHash.length() == 0 || contentHash != renderedHash;
     }
 
     unsigned long refreshIntervalMs() override {
