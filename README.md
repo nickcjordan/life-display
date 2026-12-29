@@ -37,6 +37,10 @@ pio device monitor
 
 If `pio` is not on your PATH, it is at `~\.platformio\penv\Scripts\pio.exe`.
 
+## CI
+
+Every pull request and every push to `main` compiles the firmware in GitHub Actions (`.github/workflows/ci.yml`), using the template's placeholder secrets. `main` requires that build to pass. There is no automatic deploy: firmware reaches the device over USB.
+
 ## Layout
 
 ```
