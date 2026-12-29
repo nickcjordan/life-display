@@ -5,10 +5,8 @@
 #include "View.h"
 #include "WeatherIcons.h"
 #include "WeatherIconsUI.h"
-#include <WiFi.h>
-#include <HTTPClient.h>
 #include <ArduinoJson.h>
-#include "../config/secrets.h"
+#include "../network/Api.h"
 #include "../util/LocalTime.h"
 
 // Include smooth fonts for better typography
@@ -654,117 +652,63 @@ public:
     void update() override {
         Serial.println("WeatherView: Fetching weather data...");
 
-        // Connect WiFi
-        WiFi.mode(WIFI_STA);
-        WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
-
-        int retries = 0;
-        while (WiFi.status() != WL_CONNECTED && retries < 20) {
-            delay(500);
-            Serial.print(".");
-            retries++;
-        }
-
-        if (WiFi.status() != WL_CONNECTED) {
-            Serial.println("\nWiFi connection failed!");
+        JsonDocument doc;
+        if (!Api::fetchJson("/weather", doc)) {
             lastFetchOk = false;
-            WiFi.disconnect();
-            WiFi.mode(WIFI_OFF);
             return;
         }
 
-        Serial.print("\nWiFi connected! IP: ");
-        Serial.println(WiFi.localIP());
+        // Parse current weather
+        location = doc["location"].as<String>();
+        temperature = doc["current"]["temperature"].as<int>();
+        feelsLike = doc["current"]["feelsLike"].as<int>();
+        condition = doc["current"]["condition"].as<String>();
+        icon = doc["current"]["icon"].as<String>();
+        humidity = doc["current"]["humidity"].as<int>();
+        windSpeed = doc["current"]["windSpeed"].as<int>();
+        windGust = doc["current"]["windGust"].as<int>();
+        windDirection = doc["current"]["windDirection"].as<int>();
+        uvIndex = doc["current"]["uvIndex"].as<float>();
+        sunrise = doc["current"]["sunrise"].as<String>();
+        sunset = doc["current"]["sunset"].as<String>();
+        currentTime = doc["current"]["time"].as<String>();
 
-        // Fetch weather data
-        HTTPClient http;
-        String url = String(API_BASE_URL) + "/weather";
+        // Parse hourly forecast (get next 12 hours)
+        JsonArray hourlyArray = doc["hourly"];
+        hourlyCount = 0;
+        for (JsonObject hour : hourlyArray) {
+            if (hourlyCount >= 12) break;
 
-        Serial.print("Fetching from: ");
-        Serial.println(url);
-
-        http.begin(url);
-        http.setTimeout(10000);
-        http.addHeader("x-api-key", API_KEY);
-        int httpCode = http.GET();
-
-        if (httpCode == HTTP_CODE_OK) {
-            String payload = http.getString();
-            Serial.println("Weather data received!");
-
-            // Parse JSON (needs large buffer for weather data)
-            JsonDocument doc;
-            DeserializationError error = deserializeJson(doc, payload);
-
-            if (!error) {
-                // Parse current weather
-                location = doc["location"].as<String>();
-                temperature = doc["current"]["temperature"].as<int>();
-                feelsLike = doc["current"]["feelsLike"].as<int>();
-                condition = doc["current"]["condition"].as<String>();
-                icon = doc["current"]["icon"].as<String>();
-                humidity = doc["current"]["humidity"].as<int>();
-                windSpeed = doc["current"]["windSpeed"].as<int>();
-                windGust = doc["current"]["windGust"].as<int>();
-                windDirection = doc["current"]["windDirection"].as<int>();
-                uvIndex = doc["current"]["uvIndex"].as<float>();
-                sunrise = doc["current"]["sunrise"].as<String>();
-                sunset = doc["current"]["sunset"].as<String>();
-                currentTime = doc["current"]["time"].as<String>();
-
-                // Parse hourly forecast (get next 12 hours)
-                JsonArray hourlyArray = doc["hourly"];
-                hourlyCount = 0;
-                for (JsonObject hour : hourlyArray) {
-                    if (hourlyCount >= 12) break;
-
-                    hourly[hourlyCount].time = hour["time"].as<String>();
-                    hourly[hourlyCount].temperature = hour["temperature"].as<int>();
-                    hourly[hourlyCount].icon = hour["icon"].as<String>();
-                    hourly[hourlyCount].precipitation = hour["precipitationProbability"].as<int>();
-                    hourlyCount++;
-                }
-
-                // Parse daily forecast (get up to 8 days - today + 7 future)
-                JsonArray dailyArray = doc["daily"];
-                dailyCount = 0;
-                for (JsonObject day : dailyArray) {
-                    if (dailyCount >= 8) break;
-
-                    daily[dailyCount].date = day["date"].as<String>();
-                    daily[dailyCount].dayOfWeek = day["dayOfWeek"].as<String>();
-                    daily[dailyCount].high = day["high"].as<int>();
-                    daily[dailyCount].low = day["low"].as<int>();
-                    daily[dailyCount].condition = day["condition"].as<String>();
-                    daily[dailyCount].icon = day["icon"].as<String>();
-                    daily[dailyCount].precipitation = day["precipitationProbability"].as<int>();
-                    daily[dailyCount].moonPhase = day["moonPhase"].as<float>();
-                    dailyCount++;
-                }
-
-                dataFetched = true;
-                lastFetchOk = true;
-                Serial.println("Weather data parsed successfully!");
-                Serial.print("Location: "); Serial.println(location);
-                Serial.print("Temperature: "); Serial.println(temperature);
-                Serial.print("Condition: "); Serial.println(condition);
-            } else {
-                Serial.print("JSON parsing failed: ");
-                Serial.println(error.c_str());
-                lastFetchOk = false;
-            }
-        } else {
-            Serial.print("HTTP error: ");
-            Serial.println(httpCode);
-            lastFetchOk = false;
+            hourly[hourlyCount].time = hour["time"].as<String>();
+            hourly[hourlyCount].temperature = hour["temperature"].as<int>();
+            hourly[hourlyCount].icon = hour["icon"].as<String>();
+            hourly[hourlyCount].precipitation = hour["precipitationProbability"].as<int>();
+            hourlyCount++;
         }
 
-        http.end();
+        // Parse daily forecast (get up to 8 days - today + 7 future)
+        JsonArray dailyArray = doc["daily"];
+        dailyCount = 0;
+        for (JsonObject day : dailyArray) {
+            if (dailyCount >= 8) break;
 
-        // Disconnect WiFi to save power
-        WiFi.disconnect();
-        WiFi.mode(WIFI_OFF);
-        Serial.println("WiFi disconnected");
+            daily[dailyCount].date = day["date"].as<String>();
+            daily[dailyCount].dayOfWeek = day["dayOfWeek"].as<String>();
+            daily[dailyCount].high = day["high"].as<int>();
+            daily[dailyCount].low = day["low"].as<int>();
+            daily[dailyCount].condition = day["condition"].as<String>();
+            daily[dailyCount].icon = day["icon"].as<String>();
+            daily[dailyCount].precipitation = day["precipitationProbability"].as<int>();
+            daily[dailyCount].moonPhase = day["moonPhase"].as<float>();
+            dailyCount++;
+        }
+
+        dataFetched = true;
+        lastFetchOk = true;
+        Serial.println("Weather data parsed successfully!");
+        Serial.print("Location: "); Serial.println(location);
+        Serial.print("Temperature: "); Serial.println(temperature);
+        Serial.print("Condition: "); Serial.println(condition);
     }
 
     bool lastUpdateSucceeded() override {

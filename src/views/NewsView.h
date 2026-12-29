@@ -3,10 +3,8 @@
 #define NEWS_VIEW_H
 
 #include "View.h"
-#include <WiFi.h>
-#include <HTTPClient.h>
 #include <ArduinoJson.h>
-#include "../config/secrets.h"
+#include "../network/Api.h"
 #include "../util/LocalTime.h"
 
 // Include smooth fonts for better typography
@@ -369,93 +367,39 @@ public:
         // Reset to first page when fetching new data
         resetPage();
 
-        // Connect WiFi
-        WiFi.mode(WIFI_STA);
-        WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
-
-        int retries = 0;
-        while (WiFi.status() != WL_CONNECTED && retries < 20) {
-            delay(500);
-            Serial.print(".");
-            retries++;
-        }
-
-        if (WiFi.status() != WL_CONNECTED) {
-            Serial.println("\nWiFi connection failed!");
+        JsonDocument doc;
+        if (!Api::fetchJson("/news", doc)) {
             lastFetchOk = false;
-            WiFi.disconnect();
-            WiFi.mode(WIFI_OFF);
             return;
         }
 
-        Serial.print("\nWiFi connected! IP: ");
-        Serial.println(WiFi.localIP());
+        // Parse timestamp
+        timestamp = doc["timestamp"].as<String>();
 
-        // Fetch news data
-        HTTPClient http;
-        String url = String(API_BASE_URL) + "/news";
+        // Parse articles array
+        JsonArray articlesArray = doc["articles"];
+        articleCount = 0;
 
-        Serial.print("Fetching from: ");
-        Serial.println(url);
+        for (JsonObject article : articlesArray) {
+            if (articleCount >= MAX_ARTICLES) break;
 
-        http.begin(url);
-        http.setTimeout(10000);
-        http.addHeader("x-api-key", API_KEY);
-        int httpCode = http.GET();
-
-        if (httpCode == HTTP_CODE_OK) {
-            String payload = http.getString();
-            Serial.println("News data received!");
-
-            // Parse JSON
-            JsonDocument doc;
-            DeserializationError error = deserializeJson(doc, payload);
-
-            if (!error) {
-                // Parse timestamp
-                timestamp = doc["timestamp"].as<String>();
-
-                // Parse articles array
-                JsonArray articlesArray = doc["articles"];
-                articleCount = 0;
-
-                for (JsonObject article : articlesArray) {
-                    if (articleCount >= MAX_ARTICLES) break;
-
-                    articles[articleCount].title = article["title"].as<String>();
-                    articles[articleCount].description = article["description"].as<String>();
-                    articles[articleCount].source = article["source"].as<String>();
-                    articles[articleCount].publishedAt = article["publishedAt"].as<String>();
-                    articleCount++;
-                }
-
-                dataFetched = true;
-                lastFetchOk = true;
-                Serial.println("News data parsed successfully!");
-                Serial.print("Article count: ");
-                Serial.println(articleCount);
-
-                if (articleCount > 0) {
-                    Serial.print("First headline: ");
-                    Serial.println(articles[0].title);
-                }
-            } else {
-                Serial.print("JSON parsing failed: ");
-                Serial.println(error.c_str());
-                lastFetchOk = false;
-            }
-        } else {
-            Serial.print("HTTP error: ");
-            Serial.println(httpCode);
-            lastFetchOk = false;
+            articles[articleCount].title = article["title"].as<String>();
+            articles[articleCount].description = article["description"].as<String>();
+            articles[articleCount].source = article["source"].as<String>();
+            articles[articleCount].publishedAt = article["publishedAt"].as<String>();
+            articleCount++;
         }
 
-        http.end();
+        dataFetched = true;
+        lastFetchOk = true;
+        Serial.println("News data parsed successfully!");
+        Serial.print("Article count: ");
+        Serial.println(articleCount);
 
-        // Disconnect WiFi to save power
-        WiFi.disconnect();
-        WiFi.mode(WIFI_OFF);
-        Serial.println("WiFi disconnected");
+        if (articleCount > 0) {
+            Serial.print("First headline: ");
+            Serial.println(articles[0].title);
+        }
     }
 
     bool lastUpdateSucceeded() override {

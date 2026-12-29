@@ -47,24 +47,32 @@ building without AWS access.
   flags are there because firmware size was a problem. The icon headers are
   large, and flash usage was investigated with the linker map
   (`.pio/build/esp32dev/firmware.map`).
-- `pio run` was verified on 2026-12-29 after pinning the platform and adding
-  explicit `#include <WiFi.h>` lines to the three network views. It has not
-  been flashed to the device since.
+- The platform is pinned to `espressif32@6.13.0`; the unpinned platform
+  (9.x) does not build this code. Firmware built this way was flashed to the
+  device on 2026-12-29 and ran.
+- All network access goes through `Api::fetchJson` in `src/network/Api.h`.
+  A new view calls it with its endpoint path; it should not touch WiFi or
+  HTTP itself.
 
-## Leftovers that look like clutter
+## Removed on 2026-12-29
 
-- `src/display_test.cpp.backup`, `src/views/WeatherIconBitmaps_backup.h` and
-  `src/views/WeatherIconBitmaps_full.h` are earlier iterations kept for
-  reference.
-- `extract_icons.py` and `weather_icon_bitmaps.json` are the icon generation
-  pipeline; the headers under `src/icons` are its output in three sizes
-  (24, 36 and 64 px).
-- `sample_news_response.json` is a captured `/news` response used while
-  building `NewsView.h`.
-- `PHASE1_COMPLETE.md`, `PHASE2_COMPLETE.md`, `LAYOUT_FIX_SUMMARY.md`,
-  `ICON_CLEANUP_SUMMARY.md` and `IMPLEMENTATION_SUMMARY.md` are write-ups
-  produced at the end of individual work sessions. `PROJECT_SPEC.md` is the
-  original plan.
+These were deleted as unused or out of date. They are in git history if
+ever needed.
+
+- Unused code: `src/network/APIClient.h`, `src/network/WiFiManager.h`,
+  `src/config/Config.h` and `src/views/HelloView.h` (from the remote-config
+  design that was never finished), and `src/display_test.cpp.backup`.
+- Superseded icon files: the five `src/views/WeatherIconBitmaps*.h` headers,
+  `extract_icons.py` (which only operated on one of those headers) and
+  `weather_icon_bitmaps.json`. The icons in use are the 220 bitmaps in
+  `src/icons`, in 24, 36 and 64 px.
+- `sample_news_response.json`: replaced by `sim/fixtures/news.json`.
+- The original plan and session write-ups: `PROJECT_SPEC.md`,
+  `AWS_API_SPECIFICATION.md`, `README_ESP32.md`, `PHASE1_COMPLETE.md`,
+  `PHASE2_COMPLETE.md`, `IMPLEMENTATION_SUMMARY.md`,
+  `ICON_CLEANUP_SUMMARY.md`, `LAYOUT_FIX_SUMMARY.md` and
+  `WEATHER_ICONS_QUICKSTART.md`. They described pins, a weather provider and
+  a black-and-white panel that no longer match the device.
 
 ## Timeline
 
