@@ -1,0 +1,76 @@
+{
+  "viewType": "news",
+  "articles": [
+    {
+      "title": "City council approves new downtown park",
+      "description": "The plan adds four acres of green space and a playground near the river.",
+      "source": "Plano Ledger",
+      "url": "https://example.com/news/1",
+      "publishedAt": "2026-12-29T19:40:00Z"
+    },
+    {
+      "title": "Regional rail line to add weekend service starting in March after two years of rider requests",
+      "description": "Transit officials said trains will run hourly on Saturdays and Sundays, with the first departure at 6 a.m. and the last return shortly before midnight.",
+      "source": "North Texas Transit Report",
+      "url": "https://example.com/news/2",
+      "publishedAt": "2026-12-29T18:03:00Z"
+    },
+    {
+      "title": "Local bakery wins state award",
+      "description": "Judges praised its sourdough.",
+      "source": "Collin Daily",
+      "url": "https://example.com/news/3",
+      "publishedAt": "2026-12-29T16:26:00Z"
+    },
+    {
+      "title": "Researchers map the seafloor in record detail using a fleet of small autonomous boats",
+      "description": "The survey covered an area the size of a small country in under a month, according to the team that ran it.",
+      "source": "Science Desk",
+      "url": "https://example.com/news/4",
+      "publishedAt": "2026-12-29T14:49:00Z"
+    },
+    {
+      "title": "High school robotics team heads to nationals",
+      "description": "The team of twelve built a robot that sorts and stacks blocks faster than any other entry at the regional competition last weekend.",
+      "source": "Wire",
+      "url": "https://example.com/news/5",
+      "publishedAt": "2026-12-29T13:12:00Z"
+    },
+    {
+      "title": "Cold front to bring first freeze of the season",
+      "description": "Overnight lows are expected to fall into the upper twenties by Thursday.",
+      "source": "Weather Bureau",
+      "url": "https://example.com/news/6",
+      "publishedAt": "2026-12-29T11:35:00Z"
+    },
+    {
+      "title": "Library extends evening hours",
+      "description": "Branches will stay open until nine on weeknights.",
+      "source": "Plano Ledger",
+      "url": "https://example.com/news/7",
+      "publishedAt": "2026-12-29T09:58:00Z"
+    },
+    {
+      "title": "New bridge opens to traffic a month ahead of schedule and slightly under its original budget",
+      "description": "Crews finished the final inspection on Monday.",
+      "source": "Infrastructure Weekly Review",
+      "url": "https://example.com/news/8",
+      "publishedAt": "2026-12-29T08:21:00Z"
+    },
+    {
+      "title": "Farmers market returns for the winter",
+      "description": "More than forty vendors have signed up for the indoor season, which runs every Saturday morning through the end of February.",
+      "source": "Collin Daily",
+      "url": "https://example.com/news/9",
+      "publishedAt": "2026-12-29T06:44:00Z"
+    },
+    {
+      "title": "Museum unveils restored mural",
+      "description": "The work had been in storage for decades.",
+      "source": "Arts and Culture Quarterly",
+      "url": "https://example.com/news/10",
+      "publishedAt": "2026-12-29T05:07:00Z"
+    }
+  ],
+  "timestamp": "2026-12-29T20:01:00.000Z"
+}
