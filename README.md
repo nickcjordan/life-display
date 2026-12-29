@@ -45,10 +45,10 @@ Every pull request and every push to `main` runs the unit tests, compiles the fi
 
 ```
 src/main.cpp          setup, button handling, main loop
-src/config/           pins, secrets
+src/config/           pins, settings (quiet hours), secrets
 src/views/            one header per view, plus the view router
 src/network/          fetching JSON from the API over WiFi
-src/util/             local time conversion
+src/util/             local time conversion, the device clock, the redraw rules
 src/icons/            weather and UI icon bitmaps (24, 36 and 64 px)
 test/                 host-side unit tests
 sim/                  screen simulator: draws the views to PNG files
@@ -58,7 +58,15 @@ docs/                 wiring
 
 ## Refresh and time
 
-The view on screen refreshes by itself: home and weather every 30 minutes, news every hour, the time view every 5 minutes. If a fetch fails, the screen keeps what it was showing and the device tries again 5 minutes later. A full refresh of this panel takes about 15 seconds and flashes, so the intervals are deliberately long; the time view shows hours and minutes only.
+The view on screen fetches fresh data by itself: home and weather every 30 minutes, news every hour, the time view every 5 minutes. A full refresh of this panel takes about 20 seconds and flashes, so the screen is redrawn only when there is something new to show:
+
+- **Nothing changed:** if the fresh data is the same as what is on screen, the screen is left alone. Home and news can tell; weather and time always redraw. An unchanged screen is still redrawn after two hours.
+- **Quiet hours:** from 11 PM to 6 AM nothing is fetched or redrawn, and the news does not turn its pages. The buttons still work. Change the hours in `src/config/settings.h`; set both to the same hour to turn this off.
+- **Failed fetch:** the screen keeps what it was showing and the device tries again 5 minutes later. Once the data is two refresh intervals old, the screen is redrawn once with a "No update since 2:01 PM" notice in a black box, which clears on the next good fetch.
+- **No data at all:** a view that has never managed to fetch says "Can't get data right now".
+- **News pages:** the news view turns its page every 5 minutes.
+
+The device has no clock chip and makes no time request. Every API response carries the server's time; `src/util/Clock.h` sets the clock from it and counts on from there.
 
 Timestamps from the API are UTC. `src/util/LocalTime.h` converts them to US Central time, daylight saving included. To use another timezone, change `LOCAL_TIMEZONE` there to that zone's POSIX TZ rule.
 
@@ -78,6 +86,8 @@ What is real and what is a stand-in:
 - **Real:** the view code in `src/views`, the Adafruit GFX library (the same version the firmware links) and ArduinoJson. Text, fonts, lines and icons are computed by the same code as on the device.
 - **Stand-in:** WiFi, the HTTP client, and the display class. The display stand-in follows GxEPD2's rules for each pixel: black, white and red are kept, other colours become white, and the screen is drawn in four pages.
 - **Not modelled:** the panel itself. Refresh time, ghosting, and how the inks look in real light only show on the hardware.
+
+Besides the normal screens, it draws each view with its out-of-date notice (`home-stale.png` and so on) and the no-data screen (`no-data.png`).
 
 CI renders the sample screens on every pull request and attaches them to the run as the `screens` artifact.
 

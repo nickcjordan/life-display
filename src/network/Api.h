@@ -7,11 +7,14 @@
 #include <HTTPClient.h>
 #include <ArduinoJson.h>
 #include "../config/secrets.h"
+#include "../util/Clock.h"
+#include "../util/LocalTime.h"
 
 namespace Api {
 
 // Connects to WiFi, requests API_BASE_URL + path with the API key, parses the
-// response into doc, and turns WiFi off again to save power.
+// response into doc, and turns WiFi off again to save power. Every response
+// carries the server's time, which is used to set the device's clock.
 //
 // Returns false, with the reason on Serial, if WiFi does not connect, the
 // server does not answer 200, or the body is not valid JSON. doc holds no
@@ -58,6 +61,11 @@ inline bool fetchJson(const char* path, JsonDocument& doc) {
             Serial.println(error.c_str());
         } else {
             ok = true;
+
+            time_t serverTime;
+            if (LocalTime::epochFromIsoUtc(doc["timestamp"].as<const char*>(), serverTime)) {
+                Clock::sync(serverTime, millis());
+            }
         }
     } else {
         Serial.print("HTTP error: ");

@@ -1,5 +1,9 @@
 // Life Display firmware: draws the current view on the e-paper panel,
 // refreshes it on a timer, and switches views on a button press.
+//
+// A refresh of this panel flashes for about 20 seconds, so the screen is only
+// redrawn when there is something new to show, and not at all during the
+// quiet hours set in config/settings.h. See util/RefreshPolicy.h.
 
 #include <Arduino.h>
 #include <SPI.h>
@@ -10,7 +14,10 @@
 #include "views/TimeView.h"
 #include "views/NewsView.h"
 #include "config/pins.h"
+#include "config/settings.h"
+#include "util/Clock.h"
 #include "util/LocalTime.h"
+#include "util/RefreshPolicy.h"
 
 // HSPI for Waveshare ESP32 Driver Board
 SPIClass hspi(HSPI);
@@ -35,6 +42,11 @@ NewsView newsView;
 unsigned long lastUpdate = 0;
 unsigned long nextUpdateDelay = 0;
 const unsigned long RETRY_INTERVAL_MS = 5UL * 60UL * 1000UL;
+// During quiet hours the refresh timer is put off in steps no longer than
+// this, so the end of quiet hours is found from a fresh look at the clock.
+const unsigned long QUIET_RECHECK_MS = 30UL * 60UL * 1000UL;
+// When the screen was last drawn.
+unsigned long lastRender = 0;
 volatile bool manualRefreshRequested = false;
 volatile bool newsButtonPressed = false;
 volatile unsigned long lastButtonPress = 0;
@@ -70,30 +82,53 @@ void cycleToNextView() {
     }
 }
 
-void showBootScreen() {
-    Serial.println("Boot screen: Setting full window...");
-    display.setFullWindow();
-    Serial.println("Boot screen: Starting first page...");
-    display.firstPage();
-    Serial.println("Boot screen: Rendering...");
-    do {
-        display.fillScreen(GxEPD_WHITE);
-        display.setTextColor(GxEPD_BLACK);
-        display.setTextSize(2);
-        display.setCursor(10, 100);
-        display.println("ESP32 Dashboard");
-        display.println("Initializing...");
-        Serial.println("Boot screen: Page rendered");
-    } while (display.nextPage());
-    Serial.println("Boot screen: Complete");
+void drawCurrentView() {
+    View* currentView = router.getCurrentView();
+    if (currentView == nullptr) return;
+    currentView->render(display);
+    lastRender = millis();
 }
 
-// Fetches fresh data for the current view and draws it.
+// Milliseconds until quiet hours end, or 0 if it is not a quiet hour. Also 0
+// while the clock is unknown (before the first successful fetch), so that the
+// device keeps trying to get its first data.
+unsigned long quietHoursRemainingMs() {
+    time_t now = Clock::now(millis());
+    if (now == 0) return 0;
+
+    struct tm local;
+    if (localtime_r(&now, &local) == nullptr) return 0;
+    return RefreshPolicy::msUntilQuietEnds(local.tm_hour, local.tm_min, local.tm_sec,
+                                           QUIET_HOURS_START, QUIET_HOURS_END);
+}
+
+// The notice for a view whose data is out of date ("No update since 3:32
+// PM"), or an empty string if its data is current.
+String staleNoticeFor(View* view, unsigned long nowMs) {
+    if (!view->isStale(nowMs)) return String();
+
+    time_t lastGood = view->lastGoodFetchTime();
+    time_t now = Clock::now(nowMs);
+    struct tm lastGoodLocal, nowLocal;
+    if (lastGood == 0 || now == 0 || localtime_r(&lastGood, &lastGoodLocal) == nullptr ||
+        localtime_r(&now, &nowLocal) == nullptr) {
+        return String("No recent update");
+    }
+
+    char notice[40];
+    RefreshPolicy::formatStaleNotice(lastGoodLocal, nowLocal, notice, sizeof(notice));
+    return String(notice);
+}
+
+// Fetches fresh data for the current view and draws it if there is anything
+// new to show.
 //
-// keepScreenOnFailure is for automatic refreshes: if the fetch fails, the
-// screen is left as it is instead of being redrawn, and the next attempt is
-// scheduled sooner. A button press always redraws, because the view changed.
-void updateAndRender(bool keepScreenOnFailure = false) {
+// automatic is true when the refresh timer fired and false for a button
+// press. A button press always redraws, because the view changed. An
+// automatic refresh leaves the screen alone when the fetch failed (the next
+// attempt is then scheduled sooner) or brought nothing new, and redraws when
+// the content changed or the out-of-date notice appeared or cleared.
+void updateAndRender(bool automatic = false) {
     View* currentView = router.getCurrentView();
     if (currentView == nullptr) return;
 
@@ -103,8 +138,14 @@ void updateAndRender(bool keepScreenOnFailure = false) {
     currentView->update();  // Fetch fresh data
     bool ok = currentView->lastUpdateSucceeded();
 
-    if (ok || !keepScreenOnFailure) {
-        currentView->render(display);
+    unsigned long now = millis();
+    currentView->recordUpdate(now, Clock::now(now));
+    bool noticeChanged = currentView->setStaleNotice(staleNoticeFor(currentView, now));
+
+    if (RefreshPolicy::shouldRedraw(automatic, ok, noticeChanged, currentView->contentChanged(), now - lastRender)) {
+        drawCurrentView();
+    } else if (ok) {
+        Serial.println("Nothing new to show. Screen left as it is.");
     }
 
     unsigned long interval = currentView->refreshIntervalMs();
@@ -273,10 +314,20 @@ void loop() {
     // Automatic refresh. Unsigned subtraction keeps this correct when
     // millis() wraps around after about 49 days.
     if (millis() - lastUpdate >= nextUpdateDelay) {
-        Serial.println("=== Automatic refresh ===");
-        digitalWrite(LED_PIN, HIGH);
-        updateAndRender(true);
-        digitalWrite(LED_PIN, LOW);
+        unsigned long quietMs = quietHoursRemainingMs();
+        if (quietMs > 0) {
+            // Quiet hours: leave the screen alone and look again later.
+            nextUpdateDelay = quietMs < QUIET_RECHECK_MS ? quietMs : QUIET_RECHECK_MS;
+            lastUpdate = millis();
+            Serial.print("Quiet hours. Next look in ");
+            Serial.print(nextUpdateDelay / 60000UL);
+            Serial.println(" minutes");
+        } else {
+            Serial.println("=== Automatic refresh ===");
+            digitalWrite(LED_PIN, HIGH);
+            updateAndRender(true);
+            digitalWrite(LED_PIN, LOW);
+        }
     }
 
     // Check if current view is news and needs auto-cycling
@@ -284,10 +335,10 @@ void loop() {
     if (currentView != nullptr && strcmp(currentView->getName(), "news") == 0) {
         // Cast to NewsView to access checkAutoCycle method
         NewsView* nView = static_cast<NewsView*>(currentView);
-        if (nView->checkAutoCycle()) {
-            // Page changed, re-render
+        // No page turns during quiet hours: each one is a full refresh.
+        if (quietHoursRemainingMs() == 0 && nView->checkAutoCycle()) {
             Serial.println("Auto-cycling to next news page...");
-            currentView->render(display);
+            drawCurrentView();
         }
     }
 

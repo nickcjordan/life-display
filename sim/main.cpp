@@ -6,7 +6,9 @@
 // Each view fetches its data through the HTTP stand-in, which serves
 // <fixture-dir>/home.json, weather.json, time.json and news.json. One .ppm image is
 // written per screen; sim/render.py builds this program and converts them
-// to PNG.
+// to PNG. Each view is also drawn with its out-of-date notice
+// (<view>-stale.ppm), and no-data.ppm is what a screen shows when the device
+// could not fetch anything.
 #include <Arduino.h>
 #include <GxEPD2_3C.h>
 #include <HTTPClient.h>
@@ -14,7 +16,9 @@
 #include "views/NewsView.h"
 #include "views/TimeView.h"
 #include "views/WeatherView.h"
+#include "util/Clock.h"
 #include "util/LocalTime.h"
+#include "util/RefreshPolicy.h"
 
 typedef GxEPD2_3C<GxEPD2_750c_Z08, GxEPD2_750c_Z08::HEIGHT / 4> Display;
 
@@ -34,6 +38,7 @@ static bool writePpm(const Display& display, const std::string& path) {
 static bool show(View& view, Display& display, const std::string& path) {
     view.onActivate();
     view.update();
+    view.recordUpdate(millis(), Clock::now(millis()));
     view.render(display);
     bool ok = view.lastUpdateSucceeded();
     if (!ok) fprintf(stderr, "%s: no data, rendered the screen it shows without data\n", view.getName());
@@ -72,6 +77,30 @@ int main(int argc, char** argv) {
         if (display.panel() == firstPage) break;
         ok &= writePpm(display, out + "/news-" + std::to_string(page) + ".ppm");
     }
+
+    // The same screens with the notice they carry when their data is out of
+    // date. The text comes from the firmware's own formatting: last good
+    // data at 2:01 PM, looked at later the same day.
+    struct tm lastGood, now;
+    char notice[40] = "";
+    if (LocalTime::fromIsoUtc("2026-12-29T20:01:00Z", lastGood) && LocalTime::fromIsoUtc("2026-12-29T23:40:00Z", now)) {
+        RefreshPolicy::formatStaleNotice(lastGood, now, notice, sizeof(notice));
+    }
+    View* staleViews[] = {&home, &weather, &timeView, &news};
+    for (View* view : staleViews) {
+        view->setStaleNotice(notice);
+        view->render(display);
+        ok &= writePpm(display, out + "/" + view->getName() + "-stale.ppm");
+        view->setStaleNotice("");
+    }
+
+    // What a screen shows when the device has never managed to fetch data.
+    sim::fixtureDir = out + "/no-such-folder";
+    HomeView unreachable;
+    unreachable.update();
+    unreachable.recordUpdate(millis(), 0);
+    unreachable.render(display);
+    ok &= writePpm(display, out + "/no-data.ppm");
 
     return ok ? 0 : 1;
 }

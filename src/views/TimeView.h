@@ -49,10 +49,7 @@ public:
             resetText(display);
 
             if (!dataFetched) {
-                // Show loading message
-                display.setTextColor(GxEPD_BLACK);
-                display.setTextSize(2);
-                drawCentered(display, "Loading time data...", display.height() / 2);
+                drawNoData(display, "Loading time data...");
                 continue;
             }
 
@@ -75,6 +72,10 @@ public:
             // Date below, without repeating the day of week
             display.setFont(&FreeSans12pt7b);
             drawCentered(display, dateWithoutWeekday().c_str(), 368);
+
+            if (staleNotice.length() > 0) {
+                drawNotice(display, staleNotice, display.width() / 2, 404, 400, NOTICE_CENTER);
+            }
 
             display.setFont();
 

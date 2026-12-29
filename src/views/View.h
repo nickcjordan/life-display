@@ -3,6 +3,10 @@
 #define VIEW_H
 
 #include <GxEPD2_3C.h>
+#include <Fonts/FreeSans9pt7b.h>
+#include <Fonts/FreeSansBold9pt7b.h>
+#include <Fonts/FreeSansBold12pt7b.h>
+#include "../util/RefreshPolicy.h"
 
 // The 7.5" three-colour panel, drawn in four pages to save RAM.
 typedef GxEPD2_3C<GxEPD2_750c_Z08, GxEPD2_750c_Z08::HEIGHT / 4> EpdDisplay;
@@ -30,6 +34,46 @@ public:
         return 60UL * 60UL * 1000UL;
     }
 
+    // Whether the last update() brought anything the screen does not already
+    // show. Views that can tell override this, so that an automatic refresh
+    // with nothing new does not flash the panel. The default says there is
+    // always something new.
+    virtual bool contentChanged() {
+        return true;
+    }
+
+    // Called by the main loop after every update(), with millis() and the
+    // wall clock (0 if unknown), to keep track of how old the data is.
+    void recordUpdate(unsigned long nowMs, time_t wallClock) {
+        updateAttempted = true;
+        if (lastUpdateSucceeded()) {
+            hasGoodData = true;
+            lastGoodMs = nowMs;
+            lastGoodTime = wallClock;
+        }
+    }
+
+    // Whether the data on screen is out of date: the last fetch failed and
+    // the last good one is at least two refresh intervals old.
+    bool isStale(unsigned long nowMs) {
+        return hasGoodData && !lastUpdateSucceeded() &&
+               (unsigned long)(nowMs - lastGoodMs) >= RefreshPolicy::staleAfterMs(refreshIntervalMs());
+    }
+
+    // Wall-clock time of the last good fetch (0 if unknown).
+    time_t lastGoodFetchTime() const {
+        return lastGoodTime;
+    }
+
+    // Sets the notice the view draws when its data is out of date ("No update
+    // since 3:32 PM"); an empty string clears it. Returns true if this
+    // changed what the view will draw.
+    bool setStaleNotice(const String& notice) {
+        if (notice == staleNotice) return false;
+        staleNotice = notice;
+        return true;
+    }
+
     // Optional lifecycle hooks
     virtual void onActivate() {
         // Called when view becomes active
@@ -40,6 +84,79 @@ public:
     }
 
 protected:
+    // Drawn by the view in place of its "updated at" text when not empty.
+    String staleNotice;
+
+    enum NoticeAlign { NOTICE_LEFT, NOTICE_CENTER, NOTICE_RIGHT };
+
+    // Draws a notice as white bold text on a solid black box, so it stands
+    // out by shape and contrast, not colour. anchorX is the box's left edge,
+    // centre or right edge according to align; top is its top edge. Text
+    // wider than maxWidth wraps onto a second line. Leaves the text colour
+    // black.
+    void drawNotice(EpdDisplay& display, const String& text, int16_t anchorX, int16_t top,
+                    uint16_t maxWidth, NoticeAlign align) {
+        const int16_t padX = 7;
+        const int16_t lineHeight = 18;
+
+        display.setFont(&FreeSansBold9pt7b);
+        String lines[2];
+        int lineCount = wrapToWidth(display, text, maxWidth - 2 * padX, lines, 2);
+
+        int16_t widest = 0;
+        for (int i = 0; i < lineCount; i++) {
+            int16_t w = textWidth(display, lines[i]);
+            if (w > widest) widest = w;
+        }
+
+        int16_t boxWidth = widest + 2 * padX;
+        int16_t boxHeight = lineCount * lineHeight + 8;
+        int16_t left = anchorX;
+        if (align == NOTICE_CENTER) left = anchorX - boxWidth / 2;
+        if (align == NOTICE_RIGHT) left = anchorX - boxWidth;
+
+        display.fillRect(left, top, boxWidth, boxHeight, GxEPD_BLACK);
+        display.setTextColor(GxEPD_WHITE);
+        for (int i = 0; i < lineCount; i++) {
+            display.setCursor(left + (boxWidth - textWidth(display, lines[i])) / 2, top + 17 + i * lineHeight);
+            display.print(lines[i].c_str());
+        }
+        display.setTextColor(GxEPD_BLACK);
+    }
+
+    // What a view shows while it has no data at all: loadingText before the
+    // first fetch, and a plain statement that data could not be fetched
+    // after a failed one.
+    void drawNoData(EpdDisplay& display, const char* loadingText) {
+        display.setTextColor(GxEPD_BLACK);
+        if (!updateAttempted) {
+            display.setTextSize(2);
+            drawCentered(display, loadingText, display.height() / 2);
+            display.setTextSize(1);
+            return;
+        }
+
+        display.setFont(&FreeSansBold12pt7b);
+        drawCentered(display, "Can't get data right now", display.height() / 2 - 8);
+        display.setFont(&FreeSans9pt7b);
+        drawCentered(display, "Trying again every few minutes.", display.height() / 2 + 22);
+        display.setFont();
+    }
+
+    // Adds text to a running FNV-1a hash. Views use it to tell whether fresh
+    // data differs from what they last drew. Start from HASH_SEED.
+    static const uint32_t HASH_SEED = 2166136261UL;
+    static uint32_t hashText(uint32_t hash, const String& text) {
+        for (const char* p = text.c_str(); *p; p++) {
+            hash ^= (uint8_t)*p;
+            hash *= 16777619UL;
+        }
+        // A separator, so "ab" + "c" and "a" + "bc" hash differently.
+        hash ^= 0xFF;
+        hash *= 16777619UL;
+        return hash;
+    }
+
     // Puts the display's text settings back to a known state. Call at the
     // start of every render: settings left by the previous view would
     // otherwise carry over. Wrapping is off because views place every line
@@ -156,6 +273,12 @@ protected:
         }
         return count;
     }
+
+private:
+    bool updateAttempted = false;   // update() has been called at least once
+    bool hasGoodData = false;       // a fetch has succeeded at least once
+    unsigned long lastGoodMs = 0;   // millis() at the last good fetch
+    time_t lastGoodTime = 0;        // wall clock at the last good fetch
 };
 
 #endif
