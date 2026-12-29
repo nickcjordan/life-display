@@ -14,6 +14,7 @@
 #include <Fonts/FreeSans18pt7b.h>      // Titles
 #include <Fonts/FreeSans12pt7b.h>      // Headlines
 #include <Fonts/FreeSans9pt7b.h>       // Description/source
+#include <Fonts/FreeSansBold9pt7b.h>   // Headlines
 
 class NewsView : public View {
 private:
@@ -139,11 +140,12 @@ public:
     NewsView() : dataFetched(false), lastFetchOk(false), articleCount(0), currentPage(0), articlesPerPage(5),
                  lastPageChange(0), pageChangeInterval(120000) {} // 120 seconds (2 minutes)
 
-    void render(GxEPD2_3C<GxEPD2_750c_Z08, GxEPD2_750c_Z08::HEIGHT / 4>& display) override {
+    void render(EpdDisplay& display) override {
         display.setFullWindow();
         display.firstPage();
         do {
             display.fillScreen(GxEPD_WHITE);
+            resetText(display);
 
             if (!dataFetched) {
                 // Show loading message
@@ -274,43 +276,39 @@ public:
                 display.print(source.c_str());
 
                 // === COLUMN 2: Headline + Description ===
-                int16_t col2X = margin + col1Width + 18;  // More space from left column
-                int16_t rightPadding = 12;  // Padding from right edge
-                int16_t col2ContentWidth = col2Width - 24;  // Much more conservative padding
+                // Up to four lines fit in a card: a headline of one or two
+                // lines, then as much of the description as is left. Lines
+                // are wrapped by measured width, and 17 px apart, which is
+                // what the 9pt font needs to keep lines from touching.
+                int16_t col2X = margin + col1Width + 18;
+                int16_t col2ContentWidth = (800 - margin - 12) - col2X;
+                const int16_t linePitch = 17;
+                const int maxLines = 4;
 
-                // Headline (black, FreeSans9pt7b - smaller font)
-                display.setFont(&FreeSans9pt7b);
+                // Headline: bold and black, so it stands apart from the
+                // description by weight as well as colour.
+                display.setFont(&FreeSansBold9pt7b);
                 display.setTextColor(GxEPD_BLACK);
+                String headlineLines[2];
+                int headlineLineCount = wrapToWidth(display, articles[articleIdx].title, col2ContentWidth, headlineLines, 2);
 
-                // Calculate max chars per line - VERY conservative to prevent wrapping
-                // FreeSans9pt7b varies, but use 9 pixels per character to be safe
-                int maxCharsHeadline = (col2ContentWidth - rightPadding) / 9;
-                String headlineLines[3];  // Allow up to 3 lines for headline
-                int headlineLineCount = wrapText(articles[articleIdx].title, maxCharsHeadline, headlineLines, 3);
-
-                int16_t textY = cardY + 13;
+                int16_t textY = cardY + 17;
                 for (int line = 0; line < headlineLineCount; line++) {
-                    display.setCursor(col2X, textY + line * 15);
+                    display.setCursor(col2X, textY + line * linePitch);
                     display.print(headlineLines[line].c_str());
                 }
 
-                // Description below headline (red, FreeSans9pt7b)
+                // Description: regular weight, red.
                 display.setFont(&FreeSans9pt7b);
                 display.setTextColor(GxEPD_RED);
+                String descLines[3];
+                int descLineCount = wrapToWidth(display, articles[articleIdx].description, col2ContentWidth,
+                                                descLines, maxLines - headlineLineCount);
 
-                int maxCharsDesc = (col2ContentWidth - rightPadding) / 9;  // Same very conservative calculation
-                String descLines[2];  // Allow 2 lines for description
-                int descLineCount = wrapText(articles[articleIdx].description, maxCharsDesc, descLines, 2);
-
-                int16_t descY = textY + headlineLineCount * 15 + 5;
-                // Make sure description doesn't go beyond card bounds
-                int16_t maxDescY = cardY + cardHeight - 10;  // More padding from bottom
+                int16_t descY = textY + headlineLineCount * linePitch + 3;
                 for (int line = 0; line < descLineCount; line++) {
-                    int16_t lineY = descY + line * 15;
-                    if (lineY < maxDescY) {  // Only draw if within card bounds
-                        display.setCursor(col2X, lineY);
-                        display.print(descLines[line].c_str());
-                    }
+                    display.setCursor(col2X, descY + line * linePitch);
+                    display.print(descLines[line].c_str());
                 }
             }
 

@@ -11,7 +11,7 @@ private:
 public:
     HelloView() : renderCount(0) {}
 
-    void render(GxEPD2_3C<GxEPD2_750c_Z08, GxEPD2_750c_Z08::HEIGHT / 4>& display) override {
+    void render(EpdDisplay& display) override {
         // Always do full refresh for clean, crisp display
         display.setFullWindow();
         display.firstPage();

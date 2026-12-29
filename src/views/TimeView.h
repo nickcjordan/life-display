@@ -7,6 +7,10 @@
 #include <HTTPClient.h>
 #include <ArduinoJson.h>
 #include "../config/secrets.h"
+#include <Fonts/FreeSans9pt7b.h>
+#include <Fonts/FreeSans12pt7b.h>
+#include <Fonts/FreeSans18pt7b.h>
+#include <Fonts/FreeSansBold24pt7b.h>
 
 class TimeView : public View {
 private:
@@ -28,14 +32,23 @@ private:
         return clock.substring(0, second) + clock.substring(second + 3);
     }
 
+    // "Tuesday, December 29, 2026" -> "December 29, 2026". The day of week
+    // has its own line on screen.
+    String dateWithoutWeekday() {
+        String prefix = dayOfWeek + ", ";
+        if (dayOfWeek.length() > 0 && date.startsWith(prefix)) return date.substring(prefix.length());
+        return date;
+    }
+
 public:
     TimeView() : dataFetched(false), lastFetchOk(false) {}
 
-    void render(GxEPD2_3C<GxEPD2_750c_Z08, GxEPD2_750c_Z08::HEIGHT / 4>& display) override {
+    void render(EpdDisplay& display) override {
         display.setFullWindow();
         display.firstPage();
         do {
             display.fillScreen(GxEPD_WHITE);
+            resetText(display);
 
             if (!dataFetched) {
                 // Show loading message
@@ -45,27 +58,30 @@ public:
                 continue;
             }
 
-            // Draw greeting in red at the top
+            // Greeting in red at the top
+            display.setFont(&FreeSans18pt7b);
             display.setTextColor(GxEPD_RED);
-            display.setTextSize(3);
-            drawCentered(display, greeting.c_str(), 80);
+            drawCentered(display, greeting.c_str(), 105);
 
-            // Draw large time in center
-            display.setTextColor(GxEPD_BLACK);
-            display.setTextSize(6);
-            drawCentered(display, time.c_str(), 220);
-
-            // Draw day of week below time
-            display.setTextSize(3);
-            drawCentered(display, dayOfWeek.c_str(), 280);
-
-            // Draw full date below
+            // Large time in the centre: the biggest font in use, doubled
+            display.setFont(&FreeSansBold24pt7b);
             display.setTextSize(2);
-            drawCentered(display, date.c_str(), 320);
-
-            // Draw timezone at bottom
+            display.setTextColor(GxEPD_BLACK);
+            drawCentered(display, time.c_str(), 255);
             display.setTextSize(1);
-            drawCentered(display, timezone.c_str(), 360);
+
+            // Day of week below the time
+            display.setFont(&FreeSans18pt7b);
+            drawCentered(display, dayOfWeek.c_str(), 325);
+
+            // Date below, without repeating the day of week
+            display.setFont(&FreeSans12pt7b);
+            drawCentered(display, dateWithoutWeekday().c_str(), 368);
+
+            // Timezone at the bottom
+            display.setFont(&FreeSans9pt7b);
+            drawCentered(display, timezone.c_str(), 415);
+            display.setFont();
 
         } while (display.nextPage());
     }
