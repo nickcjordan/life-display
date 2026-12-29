@@ -140,7 +140,7 @@ private:
     }
 
 public:
-    NewsView() : dataFetched(false), lastFetchOk(false), articleCount(0), currentPage(0), articlesPerPage(5),
+    NewsView() : dataFetched(false), lastFetchOk(false), articleCount(0), currentPage(0), articlesPerPage(4),
                  lastPageChange(0), dataSignature(0), renderedSignature(0),
                  pageChangeInterval(5UL * 60UL * 1000UL) {} // a page turn is a full refresh, so not often
 
@@ -157,8 +157,8 @@ public:
             }
 
             // Display: 800x480
-            // Layout: Compact header with timestamp, then 5 article rows
-            // Each row: [Number/Date/Source] | [Headline + Description]
+            // Layout: compact header with timestamp, then four article cards
+            // Each card: [Number/Source/Time] | [Headline + Description]
 
             int16_t x1, y1;
             uint16_t w, h;
@@ -214,41 +214,30 @@ public:
             int16_t headerBottom = margin + 24;
 
             // === ARTICLE CARDS ===
-            // 2-column layout: Column 1 (80px) = number + date/source, Column 2 (rest) = headline + description
+            // Four cards to a page, each the same height whether the page is
+            // full or not. Left column: number, outlet, time. Right column:
+            // a large headline and the start of the story.
 
             int16_t articlesStartY = headerBottom + 6;
             int16_t bottomMargin = 6;
-            int16_t availableHeight = 480 - articlesStartY - bottomMargin;
             int16_t cardSpacing = 4;
+            int16_t cardHeight = (480 - articlesStartY - bottomMargin - (articlesPerPage - 1) * cardSpacing) / articlesPerPage;
+            int16_t cardWidth = 800 - 2 * margin;
 
-            // Calculate pagination
             int startIdx = currentPage * articlesPerPage;
             int endIdx = min(startIdx + articlesPerPage, articleCount);
-            int articlesToShow = endIdx - startIdx;
 
-            int16_t cardHeight = (availableHeight - (articlesToShow - 1) * cardSpacing) / articlesToShow;
+            int16_t col1Width = 124;  // Column for number, outlet and time
 
-            // Ensure we have enough room for content but not too much
-            if (cardHeight < 82) cardHeight = 82;
-            if (cardHeight > 88) cardHeight = 88;
+            for (int articleIdx = startIdx; articleIdx < endIdx; articleIdx++) {
+                int16_t cardY = articlesStartY + (articleIdx - startIdx) * (cardHeight + cardSpacing);
 
-            int16_t col1Width = 104;  // Column for number, time and source
-            int16_t col2Width = 800 - 2 * margin - col1Width - 10;  // Wide column for content
-
-            for (int i = 0; i < articlesToShow; i++) {
-                int articleIdx = startIdx + i;
-                int16_t cardY = articlesStartY + i * (cardHeight + cardSpacing);
-                int16_t cardWidth = 800 - 2 * margin;
-
-                // Draw card border
                 display.drawRoundRect(margin, cardY, cardWidth, cardHeight, cornerRadius, GxEPD_RED);
 
-                // === COLUMN 1: Number circle + Date + Source ===
-                int16_t col1X = margin + 8;
-
-                // Article number in a filled circle
+                // === COLUMN 1: Number circle + Outlet + Time ===
+                int16_t col1X = margin + 6;
                 int16_t numCenterX = col1X + col1Width / 2;
-                int16_t numCenterY = cardY + 15;
+                int16_t numCenterY = cardY + 20;
                 display.fillCircle(numCenterX, numCenterY, 12, GxEPD_RED);
 
                 display.setFont(&FreeSansBold9pt7b);
@@ -259,6 +248,22 @@ public:
                 display.setCursor(numCenterX - w / 2 - x1, numCenterY - h / 2 - y1);
                 display.print(numStr);
 
+                // The outlet in bold, on up to two lines. A one-word name
+                // that is too wide is shortened, not split mid-word.
+                display.setTextColor(GxEPD_BLACK);
+                String sourceLines[2];
+                int sourceLineCount;
+                if (articles[articleIdx].source.indexOf(' ') < 0) {
+                    sourceLines[0] = fitText(display, articles[articleIdx].source, col1Width - 6);
+                    sourceLineCount = articles[articleIdx].source.length() > 0 ? 1 : 0;
+                } else {
+                    sourceLineCount = wrapToWidth(display, articles[articleIdx].source, col1Width - 6, sourceLines, 2);
+                }
+                for (int line = 0; line < sourceLineCount; line++) {
+                    display.setCursor(numCenterX - textWidth(display, sourceLines[line]) / 2, cardY + 56 + line * 17);
+                    display.print(sourceLines[line].c_str());
+                }
+
                 // When it was published: the time if that was today,
                 // otherwise the date.
                 String articleDate, articleTime;
@@ -266,59 +271,39 @@ public:
                 String published = (articleDate == dateStr) ? articleTime : articleDate;
 
                 display.setFont(&FreeSans9pt7b);
-                display.setTextColor(GxEPD_BLACK);
-                display.setCursor(numCenterX - textWidth(display, published) / 2, cardY + 44);
+                display.setCursor(numCenterX - textWidth(display, published) / 2, cardY + 58 + sourceLineCount * 17);
                 display.print(published.c_str());
 
-                // Source below that, on up to two lines. A one-word name
-                // that is too wide is shortened, not split mid-word.
-                String sourceLines[2];
-                int sourceLineCount;
-                if (articles[articleIdx].source.indexOf(' ') < 0) {
-                    sourceLines[0] = fitText(display, articles[articleIdx].source, col1Width - 6);
-                    sourceLineCount = 1;
-                } else {
-                    sourceLineCount = wrapToWidth(display, articles[articleIdx].source, col1Width - 6, sourceLines, 2);
-                }
-                for (int line = 0; line < sourceLineCount; line++) {
-                    display.setCursor(numCenterX - textWidth(display, sourceLines[line]) / 2, cardY + 61 + line * 17);
-                    display.print(sourceLines[line].c_str());
-                }
-
                 // === COLUMN 2: Headline + Description ===
-                // Up to four lines fit in a card: a headline of one or two
-                // lines, then as much of the description as is left. Lines
-                // are wrapped by measured width, and 17 px apart, which is
-                // what the 9pt font needs to keep lines from touching.
-                int16_t col2X = margin + col1Width + 18;
+                int16_t col2X = col1X + col1Width + 12;
                 int16_t col2ContentWidth = (800 - margin - 12) - col2X;
-                const int16_t linePitch = 17;
-                const int maxLines = 4;
+                const int16_t headlinePitch = 23;
+                const int16_t descriptionPitch = 17;
 
-                // Headline: bold. The description is regular weight, so the
-                // two differ by weight and not by colour.
-                display.setFont(&FreeSansBold9pt7b);
+                // Headline: large and bold, on up to two lines. The
+                // description is smaller and regular weight, so the two
+                // differ by size and weight, not by colour.
+                display.setFont(&FreeSansBold12pt7b);
                 display.setTextColor(GxEPD_BLACK);
                 String headlineLines[2];
                 int headlineLineCount = wrapToWidth(display, articles[articleIdx].title, col2ContentWidth, headlineLines, 2);
 
-                int16_t textY = cardY + 17;
+                int16_t headlineY = cardY + 25;
                 for (int line = 0; line < headlineLineCount; line++) {
-                    display.setCursor(col2X, textY + line * linePitch);
+                    display.setCursor(col2X, headlineY + line * headlinePitch);
                     display.print(headlineLines[line].c_str());
                 }
 
-                // Description: regular weight, black. Red body text is
-                // harder to read on this panel.
+                // Description: three lines under a one-line headline, two
+                // under a two-line one.
                 display.setFont(&FreeSans9pt7b);
-                display.setTextColor(GxEPD_BLACK);
                 String descLines[3];
                 int descLineCount = wrapToWidth(display, articles[articleIdx].description, col2ContentWidth,
-                                                descLines, maxLines - headlineLineCount);
+                                                descLines, headlineLineCount <= 1 ? 3 : 2);
 
-                int16_t descY = textY + headlineLineCount * linePitch + 3;
+                int16_t descY = headlineY + (headlineLineCount - 1) * headlinePitch + 21;
                 for (int line = 0; line < descLineCount; line++) {
-                    display.setCursor(col2X, descY + line * linePitch);
+                    display.setCursor(col2X, descY + line * descriptionPitch);
                     display.print(descLines[line].c_str());
                 }
             }

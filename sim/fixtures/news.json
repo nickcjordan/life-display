@@ -2,75 +2,69 @@
   "viewType": "news",
   "articles": [
     {
-      "title": "City council approves new downtown park",
+      "title": "City council approves new riverside park after two years of debate",
       "description": "The plan adds four acres of green space and a playground near the river.",
-      "source": "Plano Ledger",
+      "source": "Metro Radio",
+      "topic": "National",
       "url": "https://example.com/news/1",
       "publishedAt": "2026-12-29T19:40:00Z"
     },
     {
-      "title": "Regional rail line to add weekend service starting in March after two years of rider requests",
+      "title": "Regional rail line to add weekend service starting in March after two years of rider requests and a successful summer trial",
       "description": "Transit officials said trains will run hourly on Saturdays and Sundays, with the first departure at 6 a.m. and the last return shortly before midnight.",
-      "source": "North Texas Transit Report",
+      "source": "World Service",
+      "topic": "World",
       "url": "https://example.com/news/2",
       "publishedAt": "2026-12-29T18:03:00Z"
     },
     {
       "title": "Local bakery wins state award",
       "description": "Judges praised its sourdough.",
-      "source": "Collin Daily",
+      "source": "Texas Courier",
+      "topic": "Texas",
       "url": "https://example.com/news/3",
       "publishedAt": "2026-12-29T16:26:00Z"
     },
     {
       "title": "Researchers map the seafloor in record detail using a fleet of small autonomous boats",
-      "description": "The survey covered an area the size of a small country in under a month, according to the team that ran it.",
-      "source": "Science Desk",
+      "description": "The survey covered an area the size of a small country in under a month, according to the team that ran it. The boats worked in shifts and surfaced only to send data home, and the maps they produced are ten times finer than the ones they replace...",
+      "source": "Tech Chronicle",
+      "topic": "Technology and science",
       "url": "https://example.com/news/4",
       "publishedAt": "2026-12-29T14:49:00Z"
     },
     {
       "title": "High school robotics team heads to nationals",
       "description": "The team of twelve built a robot that sorts and stacks blocks faster than any other entry at the regional competition last weekend.",
-      "source": "Wire",
+      "source": "Metro Radio",
+      "topic": "National",
       "url": "https://example.com/news/5",
       "publishedAt": "2026-12-29T13:12:00Z"
     },
     {
-      "title": "Cold front to bring first freeze of the season",
-      "description": "Overnight lows are expected to fall into the upper twenties by Thursday.",
-      "source": "Weather Bureau",
+      "title": "Ferry service resumes after storm repairs",
+      "description": "",
+      "source": "World Service",
+      "topic": "World",
       "url": "https://example.com/news/6",
-      "publishedAt": "2026-12-29T11:35:00Z"
+      "publishedAt": "2026-12-29T11:30:00Z"
     },
     {
-      "title": "Library extends evening hours",
-      "description": "Branches will stay open until nine on weeknights.",
-      "source": "Plano Ledger",
+      "title": "Water district sets new summer schedule",
+      "description": "Lawn watering will be limited to two days a week from June through September under rules approved Monday night.",
+      "source": "Texas Courier",
+      "topic": "Texas",
       "url": "https://example.com/news/7",
-      "publishedAt": "2026-12-29T09:58:00Z"
+      "publishedAt": "2026-12-28T23:25:00Z"
     },
     {
-      "title": "New bridge opens to traffic a month ahead of schedule and slightly under its original budget",
-      "description": "Crews finished the final inspection on Monday.",
-      "source": "Infrastructure Weekly Review",
+      "title": "Eggs survive a 13-meter drop inside a new kind of packing foam",
+      "description": "Five out of six times, the egg was still intact after impact.",
+      "source": "Tech Chronicle",
+      "topic": "Technology and science",
       "url": "https://example.com/news/8",
-      "publishedAt": "2026-12-29T08:21:00Z"
-    },
-    {
-      "title": "Farmers market returns for the winter",
-      "description": "More than forty vendors have signed up for the indoor season, which runs every Saturday morning through the end of February.",
-      "source": "Collin Daily",
-      "url": "https://example.com/news/9",
-      "publishedAt": "2026-12-29T06:44:00Z"
-    },
-    {
-      "title": "Museum unveils restored mural",
-      "description": "The work had been in storage for decades.",
-      "source": "Arts and Culture Quarterly",
-      "url": "https://example.com/news/10",
-      "publishedAt": "2026-12-29T05:07:00Z"
+      "publishedAt": "2026-12-29T09:05:00Z"
     }
   ],
-  "timestamp": "2026-12-29T20:01:00.000Z"
+  "timestamp": "2026-12-29T20:01:16.242Z"
 }
