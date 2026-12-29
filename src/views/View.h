@@ -13,6 +13,20 @@ public:
     virtual void update() = 0;
     virtual const char* getName() = 0;
 
+    // Whether the most recent update() got fresh data. Views that fetch from
+    // the network override this so a failed refresh can be retried sooner.
+    virtual bool lastUpdateSucceeded() {
+        return true;
+    }
+
+    // How often the view should be refreshed while it is on screen.
+    // A full refresh of this three-colour panel takes about 15 seconds and
+    // flashes, and the panel should not be refreshed more than once every
+    // three minutes, so keep this well above that.
+    virtual unsigned long refreshIntervalMs() {
+        return 60UL * 60UL * 1000UL;
+    }
+
     // Optional lifecycle hooks
     virtual void onActivate() {
         // Called when view becomes active

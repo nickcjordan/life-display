@@ -39,7 +39,7 @@ If `pio` is not on your PATH, it is at `~\.platformio\penv\Scripts\pio.exe`.
 
 ## CI
 
-Every pull request and every push to `main` compiles the firmware in GitHub Actions (`.github/workflows/ci.yml`), using the template's placeholder secrets. `main` requires that build to pass. There is no automatic deploy: firmware reaches the device over USB.
+Every pull request and every push to `main` runs the unit tests and compiles the firmware in GitHub Actions (`.github/workflows/ci.yml`), using the template's placeholder secrets. `main` requires that build to pass. There is no automatic deploy: firmware reaches the device over USB.
 
 ## Layout
 
@@ -47,15 +47,29 @@ Every pull request and every push to `main` compiles the firmware in GitHub Acti
 src/main.cpp          setup, button handling, main loop
 src/config/           pins, secrets
 src/views/            one header per view, plus the view router
+src/util/             local time conversion
 src/icons/            weather and UI icon bitmaps (24, 36 and 64 px)
+test/                 host-side unit tests
 scripts/              gen-secrets.ps1
 docs/                 wiring
 ```
 
+## Refresh and time
+
+The view on screen refreshes by itself: weather every 30 minutes, news every hour, the time view every 5 minutes. If a fetch fails, the screen keeps what it was showing and the device tries again 5 minutes later. A full refresh of this panel takes about 15 seconds and flashes, so the intervals are deliberately long; the time view shows hours and minutes only.
+
+Timestamps from the API are UTC. `src/util/LocalTime.h` converts them to US Central time, daylight saving included. To use another timezone, change `LOCAL_TIMEZONE` there to that zone's POSIX TZ rule.
+
+## Tests
+
+```powershell
+pio test -e native
+```
+
+These run on the computer, not the board, and need a C++ compiler on it. CI runs them on every pull request.
+
 ## Known gaps
 
-- The display only refreshes on a button press; there is no periodic refresh yet.
-- Times are converted with a fixed UTC-6 offset, so they are an hour off during daylight saving time.
 - No deep sleep, so it is USB-powered only for now.
 
 ## More

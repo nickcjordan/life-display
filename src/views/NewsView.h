@@ -7,6 +7,7 @@
 #include <HTTPClient.h>
 #include <ArduinoJson.h>
 #include "../config/secrets.h"
+#include "../util/LocalTime.h"
 
 // Include smooth fonts for better typography
 #include <Fonts/FreeSansBold24pt7b.h>  // Header
@@ -29,7 +30,8 @@ private:
     NewsArticle articles[MAX_ARTICLES];
     int articleCount;
     String timestamp;
-    bool dataFetched;
+    bool dataFetched;   // true once any fetch has succeeded; old data stays on screen after a failed refresh
+    bool lastFetchOk;   // result of the most recent fetch
 
     // Pagination state
     int currentPage;
@@ -39,57 +41,27 @@ private:
     unsigned long lastPageChange;
     unsigned long pageChangeInterval;
 
-    // Helper function to format ISO timestamp to date + time
-    // Input: "2026-01-31T06:31:20Z" -> Output: "Jan 31" and "6:31 AM"
+    // Formats a UTC ISO timestamp as a local date and time.
+    // Input: "2026-01-31T06:31:20Z" -> Output: "Jan 31" and "12:31 AM"
     void formatDateTime(String isoTime, String& dateOut, String& timeOut) {
-        if (isoTime.length() < 16) {
+        struct tm local;
+        if (!LocalTime::fromIsoUtc(isoTime.c_str(), local)) {
             dateOut = "";
             timeOut = "";
             return;
         }
 
-        // Extract components from ISO format (UTC time)
-        int month = isoTime.substring(5, 7).toInt();
-        int day = isoTime.substring(8, 10).toInt();
-        int hour = isoTime.substring(11, 13).toInt();
-        int minute = isoTime.substring(14, 16).toInt();
-
-        // Apply CST timezone offset (UTC-6)
-        const int cstOffset = -6;
-        hour += cstOffset;
-
-        // Handle day wrap-around
-        if (hour < 0) {
-            hour += 24;
-            day--; // Simplified - doesn't handle month boundaries
-        } else if (hour >= 24) {
-            hour -= 24;
-            day++; // Simplified - doesn't handle month boundaries
-        }
-
-        // Format date
-        const char* months[] = {"", "Jan", "Feb", "Mar", "Apr", "May", "Jun",
-                                "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
         char dateStr[16];
-        if (month >= 1 && month <= 12) {
-            snprintf(dateStr, sizeof(dateStr), "%s %d", months[month], day);
-        } else {
-            snprintf(dateStr, sizeof(dateStr), "%d/%d", month, day);
-        }
+        LocalTime::formatMonthDay(local, dateStr, sizeof(dateStr));
         dateOut = String(dateStr);
 
-        // Format time in 12-hour format
-        String ampm = (hour >= 12) ? "PM" : "AM";
-        if (hour > 12) hour -= 12;
-        if (hour == 0) hour = 12;
-
         char timeStr[16];
-        snprintf(timeStr, sizeof(timeStr), "%d:%02d %s", hour, minute, ampm.c_str());
+        LocalTime::formatClock(local, true, timeStr, sizeof(timeStr));
         timeOut = String(timeStr);
     }
 
     // Helper to format timestamp for header
-    // Input: "2026-01-31T18:47:45.572Z" -> Output: "Jan 31 6:47 PM"
+    // Input: "2026-01-31T18:47:45.572Z" -> Output: "Jan 31 12:47 PM"
     String formatHeaderTime(String isoTime) {
         String date, time;
         formatDateTime(isoTime, date, time);
@@ -164,7 +136,7 @@ private:
     }
 
 public:
-    NewsView() : dataFetched(false), articleCount(0), currentPage(0), articlesPerPage(5),
+    NewsView() : dataFetched(false), lastFetchOk(false), articleCount(0), currentPage(0), articlesPerPage(5),
                  lastPageChange(0), pageChangeInterval(120000) {} // 120 seconds (2 minutes)
 
     void render(GxEPD2_3C<GxEPD2_750c_Z08, GxEPD2_750c_Z08::HEIGHT / 4>& display) override {
@@ -412,7 +384,7 @@ public:
 
         if (WiFi.status() != WL_CONNECTED) {
             Serial.println("\nWiFi connection failed!");
-            dataFetched = false;
+            lastFetchOk = false;
             WiFi.disconnect();
             WiFi.mode(WIFI_OFF);
             return;
@@ -460,6 +432,7 @@ public:
                 }
 
                 dataFetched = true;
+                lastFetchOk = true;
                 Serial.println("News data parsed successfully!");
                 Serial.print("Article count: ");
                 Serial.println(articleCount);
@@ -471,12 +444,12 @@ public:
             } else {
                 Serial.print("JSON parsing failed: ");
                 Serial.println(error.c_str());
-                dataFetched = false;
+                lastFetchOk = false;
             }
         } else {
             Serial.print("HTTP error: ");
             Serial.println(httpCode);
-            dataFetched = false;
+            lastFetchOk = false;
         }
 
         http.end();
@@ -487,6 +460,14 @@ public:
         Serial.println("WiFi disconnected");
     }
 
+    bool lastUpdateSucceeded() override {
+        return lastFetchOk;
+    }
+
+    unsigned long refreshIntervalMs() override {
+        return 60UL * 60UL * 1000UL;
+    }
+
     const char* getName() override {
         return "news";
     }
@@ -494,15 +475,8 @@ public:
     void onActivate() override {
         Serial.println("NewsView activated");
 
-        // Only fetch data if we don't have any yet
-        if (!dataFetched) {
-            Serial.println("NewsView: No data cached, fetching from API...");
-            update();
-        } else {
-            Serial.println("NewsView: Using cached data");
-            // Reset timer when entering view
-            lastPageChange = millis();
-        }
+        // The main loop fetches fresh data right after switching views.
+        lastPageChange = millis();
     }
 };
 

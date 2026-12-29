@@ -9,6 +9,7 @@
 #include <HTTPClient.h>
 #include <ArduinoJson.h>
 #include "../config/secrets.h"
+#include "../util/LocalTime.h"
 
 // Include smooth fonts for better typography
 #include <Fonts/FreeSansBold24pt7b.h>  // Large temperature
@@ -57,7 +58,8 @@ private:
     DailyForecast daily[8];
     int dailyCount;
 
-    bool dataFetched;
+    bool dataFetched;   // true once any fetch has succeeded; old data stays on screen after a failed refresh
+    bool lastFetchOk;   // result of the most recent fetch
 
     // Helper function to convert wind direction degrees to compass direction
     String getWindDirection(int degrees) {
@@ -66,39 +68,14 @@ private:
         return String(directions[index]);
     }
 
-    // Helper function to format UTC time string to readable format in local timezone (CST = UTC-6)
-    // Input: "2026-01-19T13:28:38.000Z" -> Output: "7:28" (after converting from UTC to CST)
-    // If includeAmPm is true, returns "7:28 AM" format instead
+    // Formats a UTC ISO timestamp as local time.
+    // Input: "2026-01-19T13:28:38.000Z" -> Output: "7:28", or "7:28 AM" with includeAmPm
     String formatTime(String utcTime, bool includeAmPm = false) {
-        if (utcTime.length() < 16) return utcTime;
-
-        // Extract hour and minute from ISO format (UTC time)
-        int hour = utcTime.substring(11, 13).toInt();
-        int minute = utcTime.substring(14, 16).toInt();
-
-        // Apply CST timezone offset (UTC-6)
-        // Note: For DST (CDT), this would be UTC-5, but we're using CST for now
-        const int cstOffset = -6;
-        hour += cstOffset;
-
-        // Handle day wrap-around
-        if (hour < 0) {
-            hour += 24;
-        } else if (hour >= 24) {
-            hour -= 24;
-        }
-
-        // Convert to 12-hour format
-        String ampm = (hour >= 12) ? "PM" : "AM";
-        if (hour > 12) hour -= 12;
-        if (hour == 0) hour = 12;
+        struct tm local;
+        if (!LocalTime::fromIsoUtc(utcTime.c_str(), local)) return utcTime;
 
         char timeStr[16];
-        if (includeAmPm) {
-            snprintf(timeStr, sizeof(timeStr), "%d:%02d %s", hour, minute, ampm.c_str());
-        } else {
-            snprintf(timeStr, sizeof(timeStr), "%d:%02d", hour, minute);
-        }
+        LocalTime::formatClock(local, includeAmPm, timeStr, sizeof(timeStr));
         return String(timeStr);
     }
 
@@ -180,7 +157,7 @@ private:
     }
 
 public:
-    WeatherView() : dataFetched(false), dailyCount(0), hourlyCount(0), temperature(0),
+    WeatherView() : dataFetched(false), lastFetchOk(false), dailyCount(0), hourlyCount(0), temperature(0),
                     feelsLike(0), humidity(0), windSpeed(0), windGust(0), windDirection(0),
                     uvIndex(0.0) {}
 
@@ -672,7 +649,7 @@ public:
 
         if (WiFi.status() != WL_CONNECTED) {
             Serial.println("\nWiFi connection failed!");
-            dataFetched = false;
+            lastFetchOk = false;
             WiFi.disconnect();
             WiFi.mode(WIFI_OFF);
             return;
@@ -748,6 +725,7 @@ public:
                 }
 
                 dataFetched = true;
+                lastFetchOk = true;
                 Serial.println("Weather data parsed successfully!");
                 Serial.print("Location: "); Serial.println(location);
                 Serial.print("Temperature: "); Serial.println(temperature);
@@ -755,12 +733,12 @@ public:
             } else {
                 Serial.print("JSON parsing failed: ");
                 Serial.println(error.c_str());
-                dataFetched = false;
+                lastFetchOk = false;
             }
         } else {
             Serial.print("HTTP error: ");
             Serial.println(httpCode);
-            dataFetched = false;
+            lastFetchOk = false;
         }
 
         http.end();
@@ -769,6 +747,14 @@ public:
         WiFi.disconnect();
         WiFi.mode(WIFI_OFF);
         Serial.println("WiFi disconnected");
+    }
+
+    bool lastUpdateSucceeded() override {
+        return lastFetchOk;
+    }
+
+    unsigned long refreshIntervalMs() override {
+        return 30UL * 60UL * 1000UL;
     }
 
     const char* getName() override {

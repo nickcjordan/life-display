@@ -11,6 +11,7 @@
 #include "views/NewsView.h"
 #include "config/Config.h"
 #include "config/pins.h"
+#include "util/LocalTime.h"
 
 // WiFi support - always enabled
 #include "network/WiFiManager.h"
@@ -37,8 +38,12 @@ Config config;
 // WiFi and API objects will be created only when needed (saves RAM)
 
 // State tracking
+// When the view on screen was last refreshed, and how long to wait before the
+// next automatic refresh. Each view sets its own interval; after a failed
+// fetch the wait is shortened so the retry comes sooner.
 unsigned long lastUpdate = 0;
-unsigned long updateInterval = 3600000; // 1 hour in milliseconds
+unsigned long nextUpdateDelay = 0;
+const unsigned long RETRY_INTERVAL_MS = 5UL * 60UL * 1000UL;
 volatile bool manualRefreshRequested = false;
 volatile bool newsButtonPressed = false;
 volatile unsigned long lastButtonPress = 0;
@@ -92,23 +97,46 @@ void showBootScreen() {
     Serial.println("Boot screen: Complete");
 }
 
-void updateAndRender() {
+// Fetches fresh data for the current view and draws it.
+//
+// keepScreenOnFailure is for automatic refreshes: if the fetch fails, the
+// screen is left as it is instead of being redrawn, and the next attempt is
+// scheduled sooner. A button press always redraws, because the view changed.
+void updateAndRender(bool keepScreenOnFailure = false) {
     View* currentView = router.getCurrentView();
-    if (currentView) {
-        Serial.print("Updating view: ");
-        Serial.println(currentView->getName());
+    if (currentView == nullptr) return;
 
-        currentView->update();  // Fetch fresh data
-        currentView->render(display);  // Render to display
+    Serial.print("Updating view: ");
+    Serial.println(currentView->getName());
 
-        Serial.println("View updated successfully");
+    currentView->update();  // Fetch fresh data
+    bool ok = currentView->lastUpdateSucceeded();
+
+    if (ok || !keepScreenOnFailure) {
+        currentView->render(display);
     }
+
+    unsigned long interval = currentView->refreshIntervalMs();
+    nextUpdateDelay = (ok || interval < RETRY_INTERVAL_MS) ? interval : RETRY_INTERVAL_MS;
+    lastUpdate = millis();
+
+    if (ok) {
+        Serial.print("View updated. Next refresh in ");
+    } else {
+        Serial.print("Fetch failed. Retrying in ");
+    }
+    Serial.print(nextUpdateDelay / 60000UL);
+    Serial.println(" minutes");
 }
 
 void setup() {
     Serial.begin(115200);
     delay(1000);
     Serial.println("\n\n=== ESP32 E-Paper Test (Waveshare Driver Board) ===");
+
+    // Timestamps from the API are UTC; this sets the rule for showing them
+    // as local time, including daylight saving.
+    LocalTime::begin();
 
     // Configure power pin if needed
     if (DISPLAY_PWR >= 0) {
@@ -199,7 +227,6 @@ void setup() {
     Serial.println("\\n--- Initial Render ---");
     Serial.println("Performing initial render...");
     updateAndRender();
-    lastUpdate = millis();
 
     Serial.println("\\n=== Setup complete! ===");
     Serial.println("Display is showing weather view.");
@@ -208,8 +235,6 @@ void setup() {
 }
 
 void loop() {
-    unsigned long now = millis();
-
     // Check for manual refresh request (button 1 press - cycle views)
     if (manualRefreshRequested) {
         // Double-check button is actually pressed (not noise)
@@ -223,7 +248,6 @@ void loop() {
 
             cycleToNextView();
             updateAndRender();
-            lastUpdate = now;
 
             digitalWrite(LED_PIN, LOW);
             Serial.println("View switch complete. Press button again to cycle views.");
@@ -245,7 +269,6 @@ void loop() {
 
             router.setCurrentView("news");
             updateAndRender();
-            lastUpdate = now;
 
             digitalWrite(LED_PIN, LOW);
             Serial.println("Now showing news view.");
@@ -253,6 +276,15 @@ void loop() {
             newsButtonPressed = false;
             Serial.println("False button 2 trigger detected (noise) - ignoring");
         }
+    }
+
+    // Automatic refresh. Unsigned subtraction keeps this correct when
+    // millis() wraps around after about 49 days.
+    if (millis() - lastUpdate >= nextUpdateDelay) {
+        Serial.println("=== Automatic refresh ===");
+        digitalWrite(LED_PIN, HIGH);
+        updateAndRender(true);
+        digitalWrite(LED_PIN, LOW);
     }
 
     // Check if current view is news and needs auto-cycling

@@ -16,10 +16,20 @@ private:
     String time;
     String time24h;
     String timezone;
-    bool dataFetched;
+    bool dataFetched;   // true once any fetch has succeeded; old data stays on screen after a failed refresh
+    bool lastFetchOk;   // result of the most recent fetch
+
+    // "2:05:33 PM" -> "2:05 PM". The screen refreshes every few minutes, so
+    // seconds would be stale the moment they were drawn.
+    static String withoutSeconds(const String& clock) {
+        int first = clock.indexOf(':');
+        int second = first < 0 ? -1 : clock.indexOf(':', first + 1);
+        if (second < 0 || (int)clock.length() < second + 3) return clock;
+        return clock.substring(0, second) + clock.substring(second + 3);
+    }
 
 public:
-    TimeView() : dataFetched(false) {}
+    TimeView() : dataFetched(false), lastFetchOk(false) {}
 
     void render(GxEPD2_3C<GxEPD2_750c_Z08, GxEPD2_750c_Z08::HEIGHT / 4>& display) override {
         display.setFullWindow();
@@ -76,7 +86,7 @@ public:
 
         if (WiFi.status() != WL_CONNECTED) {
             Serial.println("\nWiFi connection failed!");
-            dataFetched = false;
+            lastFetchOk = false;
             WiFi.disconnect();
             WiFi.mode(WIFI_OFF);
             return;
@@ -110,11 +120,12 @@ public:
                 greeting = doc["greeting"].as<String>();
                 date = doc["date"].as<String>();
                 dayOfWeek = doc["dayOfWeek"].as<String>();
-                time = doc["time"].as<String>();
+                time = withoutSeconds(doc["time"].as<String>());
                 time24h = doc["time24h"].as<String>();
                 timezone = doc["timezone"].as<String>();
 
                 dataFetched = true;
+                lastFetchOk = true;
                 Serial.println("Time data parsed successfully!");
                 Serial.print("Greeting: "); Serial.println(greeting);
                 Serial.print("Time: "); Serial.println(time);
@@ -122,12 +133,12 @@ public:
             } else {
                 Serial.print("JSON parsing failed: ");
                 Serial.println(error.c_str());
-                dataFetched = false;
+                lastFetchOk = false;
             }
         } else {
             Serial.print("HTTP error: ");
             Serial.println(httpCode);
-            dataFetched = false;
+            lastFetchOk = false;
         }
 
         http.end();
@@ -136,6 +147,14 @@ public:
         WiFi.disconnect();
         WiFi.mode(WIFI_OFF);
         Serial.println("WiFi disconnected");
+    }
+
+    bool lastUpdateSucceeded() override {
+        return lastFetchOk;
+    }
+
+    unsigned long refreshIntervalMs() override {
+        return 5UL * 60UL * 1000UL;
     }
 
     const char* getName() override {
