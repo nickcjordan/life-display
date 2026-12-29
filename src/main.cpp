@@ -25,9 +25,20 @@ SPIClass hspi(HSPI);
 // Global objects - 7.5" 3-color display (800x480, Red/Black/White)
 // Using GxEPD2_750c_Z08 for GDEW075Z08 (800x480, Red/Black/White)
 // Using smaller page buffer (HEIGHT/4) to save RAM for WiFi - reduces from 96KB to 24KB
-GxEPD2_3C<GxEPD2_750c_Z08, GxEPD2_750c_Z08::HEIGHT / 4> display(
-    GxEPD2_750c_Z08(DISPLAY_CS, DISPLAY_DC, DISPLAY_RST, DISPLAY_BUSY)
-);
+//
+// The driver stops waiting for the panel after 20 seconds, and the library
+// has no setting for that. A full refresh of this panel usually takes 18
+// seconds but has been seen to take 29, which made the driver send its
+// power-off command while the panel was still drawing. PatientPanel only
+// raises that limit; the display object keeps a plain GxEPD2_750c_Z08 copy
+// of it, limit included.
+struct PatientPanel : GxEPD2_750c_Z08 {
+    PatientPanel(int16_t cs, int16_t dc, int16_t rst, int16_t busy) : GxEPD2_750c_Z08(cs, dc, rst, busy) {
+        _busy_timeout = DISPLAY_BUSY_TIMEOUT_MS * 1000UL;
+    }
+};
+
+EpdDisplay display(PatientPanel(DISPLAY_CS, DISPLAY_DC, DISPLAY_RST, DISPLAY_BUSY));
 
 ViewRouter router;
 HomeView homeView;
