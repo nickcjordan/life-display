@@ -1,0 +1,22 @@
+# PlatformIO
+.pio/
+.vscode/
+.clang_complete
+.gcc-flags.json
+
+# Secrets - DO NOT COMMIT
+src/config/secrets.h
+
+# Build artifacts
+*.o
+*.elf
+*.bin
+
+# IDE files
+*.swp
+*.swo
+*~
+.DS_Store
+
+# Environment files
+.env
