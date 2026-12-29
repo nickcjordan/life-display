@@ -5,6 +5,7 @@
 #include "View.h"
 #include "WeatherIcons.h"
 #include "WeatherIconsUI.h"
+#include <WiFi.h>
 #include <HTTPClient.h>
 #include <ArduinoJson.h>
 #include "../config/secrets.h"
