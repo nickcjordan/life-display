@@ -1,22 +1,15 @@
-// ESP32 E-Ink Dashboard - Main Application
-// Supports two build modes: with/without WiFi
+// Life Display firmware: draws the current view on the e-paper panel,
+// refreshes it on a timer, and switches views on a button press.
 
 #include <Arduino.h>
 #include <SPI.h>
 #include <GxEPD2_3C.h>
 #include "views/ViewRouter.h"
-#include "views/HelloView.h"
 #include "views/WeatherView.h"
 #include "views/TimeView.h"
 #include "views/NewsView.h"
-#include "config/Config.h"
 #include "config/pins.h"
 #include "util/LocalTime.h"
-
-// WiFi support - always enabled
-#include "network/WiFiManager.h"
-#include "network/APIClient.h"
-#include "config/secrets.h"
 
 // HSPI for Waveshare ESP32 Driver Board
 SPIClass hspi(HSPI);
@@ -29,13 +22,9 @@ GxEPD2_3C<GxEPD2_750c_Z08, GxEPD2_750c_Z08::HEIGHT / 4> display(
 );
 
 ViewRouter router;
-HelloView helloView;
 WeatherView weatherView;
 TimeView timeView;
 NewsView newsView;
-Config config;
-
-// WiFi and API objects will be created only when needed (saves RAM)
 
 // State tracking
 // When the view on screen was last refreshed, and how long to wait before the

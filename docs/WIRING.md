@@ -2,7 +2,7 @@
 
 What the firmware expects, taken from `src/config/pins.h` and `src/main.cpp`. If a wire has moved while the board was in a drawer, this is what to check it against.
 
-Older write-ups in this repo (`PROJECT_SPEC.md`, `PHASE1_COMPLETE.md`, `README_ESP32.md`) describe a single button on GPIO 34 and different display pins. Those are out of date. This file matches the code.
+Earlier write-ups, since removed from the repo, described a single button on GPIO 34 and different display pins. This file matches the code.
 
 ## Parts
 

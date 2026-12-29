@@ -47,6 +47,7 @@ Every pull request and every push to `main` runs the unit tests, compiles the fi
 src/main.cpp          setup, button handling, main loop
 src/config/           pins, secrets
 src/views/            one header per view, plus the view router
+src/network/          fetching JSON from the API over WiFi
 src/util/             local time conversion
 src/icons/            weather and UI icon bitmaps (24, 36 and 64 px)
 test/                 host-side unit tests
@@ -95,4 +96,4 @@ These run on the computer, not the board, and need a C++ compiler on it. CI runs
 ## More
 
 - `DEV_CONTEXT.md`: history and non-obvious background
-- `PROJECT_SPEC.md` and the `PHASE*_COMPLETE.md` files: the original plan and session write-ups. Parts of them (pin numbers, the weather provider, a black-and-white panel) are out of date.
+- `docs/ICON_GUIDE.md` and `docs/IMAGE2CPP_TROUBLESHOOTING.md`: older notes on converting icon images to bitmap arrays. The icons in use are in `src/icons`.

@@ -3,10 +3,8 @@
 #define TIME_VIEW_H
 
 #include "View.h"
-#include <WiFi.h>
-#include <HTTPClient.h>
 #include <ArduinoJson.h>
-#include "../config/secrets.h"
+#include "../network/Api.h"
 #include <Fonts/FreeSans9pt7b.h>
 #include <Fonts/FreeSans12pt7b.h>
 #include <Fonts/FreeSans18pt7b.h>
@@ -89,80 +87,26 @@ public:
     void update() override {
         Serial.println("TimeView: Fetching time data...");
 
-        // Connect WiFi
-        WiFi.mode(WIFI_STA);
-        WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
-
-        int retries = 0;
-        while (WiFi.status() != WL_CONNECTED && retries < 20) {
-            delay(500);
-            Serial.print(".");
-            retries++;
-        }
-
-        if (WiFi.status() != WL_CONNECTED) {
-            Serial.println("\nWiFi connection failed!");
+        JsonDocument doc;
+        if (!Api::fetchJson("/time", doc)) {
             lastFetchOk = false;
-            WiFi.disconnect();
-            WiFi.mode(WIFI_OFF);
             return;
         }
 
-        Serial.print("\nWiFi connected! IP: ");
-        Serial.println(WiFi.localIP());
+        // Parse time data
+        greeting = doc["greeting"].as<String>();
+        date = doc["date"].as<String>();
+        dayOfWeek = doc["dayOfWeek"].as<String>();
+        time = withoutSeconds(doc["time"].as<String>());
+        time24h = doc["time24h"].as<String>();
+        timezone = doc["timezone"].as<String>();
 
-        // Fetch time data
-        HTTPClient http;
-        String url = String(API_BASE_URL) + "/time";
-
-        Serial.print("Fetching from: ");
-        Serial.println(url);
-
-        http.begin(url);
-        http.setTimeout(10000);
-        http.addHeader("x-api-key", API_KEY);
-        int httpCode = http.GET();
-
-        if (httpCode == HTTP_CODE_OK) {
-            String payload = http.getString();
-            Serial.println("Time data received!");
-
-            // Parse JSON (smaller buffer needed for time data)
-            JsonDocument doc;
-            DeserializationError error = deserializeJson(doc, payload);
-
-            if (!error) {
-                // Parse time data
-                greeting = doc["greeting"].as<String>();
-                date = doc["date"].as<String>();
-                dayOfWeek = doc["dayOfWeek"].as<String>();
-                time = withoutSeconds(doc["time"].as<String>());
-                time24h = doc["time24h"].as<String>();
-                timezone = doc["timezone"].as<String>();
-
-                dataFetched = true;
-                lastFetchOk = true;
-                Serial.println("Time data parsed successfully!");
-                Serial.print("Greeting: "); Serial.println(greeting);
-                Serial.print("Time: "); Serial.println(time);
-                Serial.print("Date: "); Serial.println(date);
-            } else {
-                Serial.print("JSON parsing failed: ");
-                Serial.println(error.c_str());
-                lastFetchOk = false;
-            }
-        } else {
-            Serial.print("HTTP error: ");
-            Serial.println(httpCode);
-            lastFetchOk = false;
-        }
-
-        http.end();
-
-        // Disconnect WiFi to save power
-        WiFi.disconnect();
-        WiFi.mode(WIFI_OFF);
-        Serial.println("WiFi disconnected");
+        dataFetched = true;
+        lastFetchOk = true;
+        Serial.println("Time data parsed successfully!");
+        Serial.print("Greeting: "); Serial.println(greeting);
+        Serial.print("Time: "); Serial.println(time);
+        Serial.print("Date: "); Serial.println(date);
     }
 
     bool lastUpdateSucceeded() override {
