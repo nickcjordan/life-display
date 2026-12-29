@@ -1,0 +1,45 @@
+name: CI
+
+# Compiles the firmware on every pull request and every push to main. There is
+# no deploy step: firmware reaches the device over USB, not from the cloud.
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    # "Build firmware" is a required status check on main; renaming it means
+    # updating the branch protection rule too.
+    name: Build firmware
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Cache PlatformIO
+        uses: actions/cache@v4
+        with:
+          path: ~/.platformio
+          key: platformio-${{ runner.os }}-${{ hashFiles('platformio.ini') }}
+
+      - name: Install PlatformIO
+        run: pipx install platformio
+
+      # The real secrets.h is generated from AWS and never leaves a developer
+      # machine. The build only needs the defines to exist, so the template's
+      # placeholder values are enough here.
+      - name: Use placeholder secrets
+        run: cp src/config/secrets.h.template src/config/secrets.h
+
+      - name: Build
+        run: pio run

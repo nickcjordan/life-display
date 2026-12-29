@@ -3,6 +3,7 @@
 #define NEWS_VIEW_H
 
 #include "View.h"
+#include <WiFi.h>
 #include <HTTPClient.h>
 #include <ArduinoJson.h>
 #include "../config/secrets.h"
