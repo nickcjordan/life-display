@@ -10,4 +10,9 @@
 #define QUIET_HOURS_START 23
 #define QUIET_HOURS_END 6
 
+// How long the display driver waits for the panel to finish one step of a
+// refresh before it gives up and carries on. A full refresh usually takes 18
+// seconds and has been seen to take 29.
+#define DISPLAY_BUSY_TIMEOUT_MS 45000
+
 #endif
