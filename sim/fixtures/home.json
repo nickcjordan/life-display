@@ -1,0 +1,51 @@
+{
+  "viewType": "home",
+  "date": { "dayOfWeek": "Tuesday", "monthDay": "December 29" },
+  "weather": {
+    "location": "Plano, TX",
+    "temperature": 57,
+    "feelsLike": 54,
+    "condition": "overcast clouds",
+    "icon": "cloudy",
+    "high": 58,
+    "low": 32,
+    "rainChance": 5,
+    "windSpeed": 5,
+    "hours": [
+      { "time": "3 PM", "temperature": 58, "icon": "cloudy", "rainChance": 0 },
+      { "time": "5 PM", "temperature": 56, "icon": "cloudy", "rainChance": 0 },
+      { "time": "7 PM", "temperature": 52, "icon": "partly-cloudy-night", "rainChance": 0 },
+      { "time": "9 PM", "temperature": 47, "icon": "clear-night", "rainChance": 0 },
+      { "time": "11 PM", "temperature": 44, "icon": "cloudy", "rainChance": 15 },
+      { "time": "1 AM", "temperature": 41, "icon": "rain", "rainChance": 40 }
+    ],
+    "tomorrow": {
+      "dayOfWeek": "Wednesday",
+      "high": 62,
+      "low": 38,
+      "condition": "light rain",
+      "icon": "rain",
+      "rainChance": 70
+    }
+  },
+  "headlines": [
+    {
+      "title": "City council approves new riverside park after two years of debate",
+      "source": "Plano Ledger",
+      "publishedAt": "2026-12-29T19:40:00Z"
+    },
+    {
+      "title": "Regional rail line to add weekend service starting in March after two years of rider requests and a successful summer trial",
+      "source": "North Texas Transit Report",
+      "publishedAt": "2026-12-29T18:03:00Z"
+    },
+    {
+      "title": "Researchers map the seafloor in record detail using a fleet of small autonomous boats",
+      "source": "Science Desk",
+      "publishedAt": "2026-12-28T14:49:00Z"
+    }
+  ],
+  "contentHash": "0123456789ab",
+  "time": "2:01 PM",
+  "timestamp": "2026-12-29T20:01:00.000Z"
+}
