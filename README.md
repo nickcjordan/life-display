@@ -8,9 +8,9 @@ The data comes from a small AWS backend in the companion repo, `life-display-api
 
 | View | Shows | Endpoint |
 |------|-------|----------|
-| Weather | Current conditions, 12-hour temperature graph, 7-day forecast, sun, UV, wind, moon | `GET /weather` |
+| Weather | Current conditions, 12-hour temperature graph with rain bars, 7-day forecast with range bars, sun, UV, wind, moon, and a band for an official weather alert | `GET /weather` |
 | Time | Greeting, time, date | `GET /time` |
-| News | Ten headlines, five per page, pages rotate every two minutes | `GET /news` |
+| News | Eight stories from chosen outlets, four per page, pages turn every five minutes | `GET /news` |
 
 Button 1 cycles through the views: home, weather, news, time. Button 2 jumps to news.
 
@@ -87,7 +87,7 @@ What is real and what is a stand-in:
 - **Stand-in:** WiFi, the HTTP client, and the display class. The display stand-in follows GxEPD2's rules for each pixel: black, white and red are kept, other colours become white, and the screen is drawn in four pages.
 - **Not modelled:** the panel itself. Refresh time, ghosting, and how the inks look in real light only show on the hardware.
 
-Besides the normal screens, it draws each view with its out-of-date notice (`home-stale.png` and so on) and the no-data screen (`no-data.png`).
+Besides the normal screens, it draws each view with its out-of-date notice (`home-stale.png` and so on), the no-data screen (`no-data.png`), and home and weather with a weather alert in force (`home-alert.png`, `weather-alert.png`, from `sim/fixtures/alert`).
 
 CI renders the sample screens on every pull request and attaches them to the run as the `screens` artifact.
 

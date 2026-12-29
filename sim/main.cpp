@@ -8,7 +8,9 @@
 // written per screen; sim/render.py builds this program and converts them
 // to PNG. Each view is also drawn with its out-of-date notice
 // (<view>-stale.ppm), and no-data.ppm is what a screen shows when the device
-// could not fetch anything.
+// could not fetch anything. If <fixture-dir>/alert exists, home and weather
+// are also drawn from it (<view>-alert.ppm): the same data with a weather
+// alert in force.
 #include <Arduino.h>
 #include <GxEPD2_3C.h>
 #include <HTTPClient.h>
@@ -92,6 +94,20 @@ int main(int argc, char** argv) {
         view->render(display);
         ok &= writePpm(display, out + "/" + view->getName() + "-stale.ppm");
         view->setStaleNotice("");
+    }
+
+    // Home and weather with a weather alert in force. Skipped if the fixture
+    // folder has no alert set (as with live data).
+    const std::string fixtures = sim::fixtureDir;
+    sim::fixtureDir = fixtures + "/alert";
+    HomeView homeAlert;
+    WeatherView weatherAlert;
+    View* alertViews[] = {&homeAlert, &weatherAlert};
+    for (View* view : alertViews) {
+        view->update();
+        if (!view->lastUpdateSucceeded()) continue;
+        view->render(display);
+        ok &= writePpm(display, out + "/" + view->getName() + "-alert.ppm");
     }
 
     // What a screen shows when the device has never managed to fetch data.

@@ -32,6 +32,7 @@ private:
     String sunrise;
     String sunset;
     String currentTime;
+    String alertText;   // an official weather alert, ready to draw; empty if none
 
     // Hourly forecast (store next 12 hours for display)
     struct HourlyForecast {
@@ -480,14 +481,25 @@ public:
                 int16_t availableSpace = forecastY - topSectionBottom - boxSpacing - graphPadding;
                 int16_t graphHeight = availableSpace - 10;
                 int16_t graphStartY = topSectionBottom + boxSpacing + 5;
+
+                // An official weather alert gets a band across the top of
+                // this section, and the graph gives up that much height.
+                if (alertText.length() > 0) {
+                    drawAlertBand(display, alertText, margin, topSectionBottom + 5, 800 - 2 * margin);
+                    graphStartY += ALERT_BAND_HEIGHT + 2;
+                    graphHeight -= ALERT_BAND_HEIGHT + 2;
+                }
                 int16_t graphWidth = 760;  // 800 - 40px margins
                 int16_t columnWidth = graphWidth / 12;  // ~63px per hour
 
-                // Reserve space at bottom for time labels, and extra padding for rain % that follows temp
-                // Time label is at graphHeight - 5, rain % is at tempY + 32
-                // So we need tempRange area to end at least 55px above the time label
-                int16_t timeRowY = graphStartY + graphHeight - 5;
-                int16_t graphBottomPadding = 60;  // Space for temp text (~18px) + rain % (~14px) + padding
+                // Below the temperature curve, from the top down: each
+                // hour's temperature, then a row of rain bars standing on a
+                // base line, then the hour labels.
+                int16_t graphBottomPadding = 72;
+                int16_t rainBaseY = graphStartY + graphHeight - 12;
+                const int16_t rainBarMaxHeight = 18;
+                const int16_t rainBarWidth = 28;
+                display.drawFastHLine(graphStartX, rainBaseY, graphWidth, GxEPD_BLACK);
 
                 // Find min and max temperatures for scaling
                 int minTemp = hourly[0].temperature;
@@ -548,14 +560,18 @@ public:
                     display.setTextColor(GxEPD_BLACK);
                     drawTemperature(display, hourly[i].temperature, centerX, tempY + 18, 3, 1, GxEPD_BLACK);
 
-                    // Chance of rain below the temperature. The % sign is
-                    // what tells it apart from the temperature above it.
+                    // Chance of rain or snow: a bar whose height is the
+                    // chance, with the figure above it. No bar means none.
                     display.setFont(&FreeSans9pt7b);
                     display.setTextColor(GxEPD_BLACK);
                     if (hourly[i].precipitation > 0) {
+                        int16_t barHeight = (hourly[i].precipitation * rainBarMaxHeight) / 100;
+                        if (barHeight < 2) barHeight = 2;
+                        display.fillRect(centerX - rainBarWidth / 2, rainBaseY - barHeight, rainBarWidth, barHeight, GxEPD_BLACK);
+
                         snprintf(detailsStr, sizeof(detailsStr), "%d%%", hourly[i].precipitation);
                         display.getTextBounds(detailsStr, 0, 0, &x1, &y1, &w, &h);
-                        display.setCursor(centerX - w/2, tempY + 36);
+                        display.setCursor(centerX - w/2, rainBaseY - barHeight - 3);
                         display.print(detailsStr);
                     }
 
@@ -574,6 +590,18 @@ public:
                 int16_t forecastBoxWidth = (forecastTotalWidth - (6 * forecastBoxSpacing)) / 7;  // ~110px each
                 int16_t forecastBoxHeight = 95;
                 int16_t startX = 10;
+
+                // The coldest low and warmest high of the days shown. Each
+                // day's bar is placed on this scale, so the bars line up
+                // from card to card.
+                int weekLow = daily[1].low;
+                int weekHigh = daily[1].high;
+                for (int i = 2; i < dailyCount && i < 8; i++) {
+                    if (daily[i].low < weekLow) weekLow = daily[i].low;
+                    if (daily[i].high > weekHigh) weekHigh = daily[i].high;
+                }
+                int weekSpan = weekHigh - weekLow;
+                if (weekSpan < 1) weekSpan = 1;
 
                 // Start from index 1 (tomorrow)
                 for (int i = 1; i < dailyCount && i < 8; i++) {
@@ -595,13 +623,31 @@ public:
                     int16_t dayIconX = boxX + (forecastBoxWidth - 36) / 2;
                     WeatherIcons::drawIcon(display, daily[i].icon.c_str(), dayIconX, forecastY + 19, 36);
 
-                    // Temperature (centered, below icon, format: "LOW - HIGH")
+                    // Low on the left, high on the right, and between them a
+                    // range bar: a thin track for the week's range with a
+                    // thick bar from this day's low to its high.
                     display.setFont(&FreeSans9pt7b);
                     display.setTextColor(GxEPD_BLACK);
-                    snprintf(tempStr, sizeof(tempStr), "%d - %d", daily[i].low, daily[i].high);
-                    display.getTextBounds(tempStr, 0, 0, &x1, &y1, &w, &h);
-                    display.setCursor(boxX + (forecastBoxWidth - w) / 2, forecastY + 70);
-                    display.print(tempStr);
+                    const int16_t tempBaseline = forecastY + 70;
+                    char lowStr[8], highStr[8];
+                    snprintf(lowStr, sizeof(lowStr), "%d", daily[i].low);
+                    snprintf(highStr, sizeof(highStr), "%d", daily[i].high);
+                    int16_t lowWidth = textWidth(display, lowStr);
+                    int16_t highWidth = textWidth(display, highStr);
+
+                    display.setCursor(boxX + 8, tempBaseline);
+                    display.print(lowStr);
+                    display.setCursor(boxX + forecastBoxWidth - 8 - highWidth, tempBaseline);
+                    display.print(highStr);
+
+                    int16_t trackX = boxX + 8 + lowWidth + 6;
+                    int16_t trackWidth = (boxX + forecastBoxWidth - 8 - highWidth - 6) - trackX;
+                    int16_t trackY = tempBaseline - 6;
+                    display.drawFastHLine(trackX, trackY, trackWidth, GxEPD_BLACK);
+                    int16_t barStart = trackX + ((daily[i].low - weekLow) * trackWidth) / weekSpan;
+                    int16_t barEnd = trackX + ((daily[i].high - weekLow) * trackWidth) / weekSpan;
+                    if (barEnd - barStart < 3) barEnd = barStart + 3;
+                    display.fillRect(barStart, trackY - 2, barEnd - barStart, 5, GxEPD_BLACK);
 
                     // Chance of rain or snow, if any
                     if (daily[i].precipitation > 0) {
@@ -624,6 +670,15 @@ public:
         if (!Api::fetchJson("/weather", doc)) {
             lastFetchOk = false;
             return;
+        }
+
+        // An official weather alert, if one is in force
+        alertText = "";
+        const char* alertEvent = doc["alerts"][0]["event"].as<const char*>();
+        const char* alertUntil = doc["alerts"][0]["until"].as<const char*>();
+        if (alertEvent != nullptr) {
+            alertText = String("WEATHER ALERT: ") + alertEvent;
+            if (alertUntil != nullptr) alertText = alertText + " " + alertUntil;
         }
 
         // Parse current weather
