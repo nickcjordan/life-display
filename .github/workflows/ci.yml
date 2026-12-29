@@ -1,7 +1,7 @@
 name: CI
 
-# Runs the host-side unit tests and compiles the firmware on every pull request
-# and every push to main. There is no deploy step: firmware reaches the device over USB, not from the cloud.
+# Runs the host-side unit tests, compiles the firmware and renders the screens
+# in the simulator on every pull request and every push to main. There is no deploy step: firmware reaches the device over USB, not from the cloud.
 
 on:
   pull_request:
@@ -46,3 +46,15 @@ jobs:
 
       - name: Build
         run: pio run -e esp32dev
+
+      # Draws every screen with the sample data in sim/fixtures. The images
+      # are attached to the run as the "screens" artifact.
+      - name: Render screens
+        run: python3 sim/render.py --quiet
+
+      - name: Upload screens
+        uses: actions/upload-artifact@v4
+        with:
+          name: screens
+          path: sim/out/*.png
+          if-no-files-found: error

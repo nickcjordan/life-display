@@ -39,7 +39,7 @@ If `pio` is not on your PATH, it is at `~\.platformio\penv\Scripts\pio.exe`.
 
 ## CI
 
-Every pull request and every push to `main` runs the unit tests and compiles the firmware in GitHub Actions (`.github/workflows/ci.yml`), using the template's placeholder secrets. `main` requires that build to pass. There is no automatic deploy: firmware reaches the device over USB.
+Every pull request and every push to `main` runs the unit tests, compiles the firmware and renders the screens in GitHub Actions (`.github/workflows/ci.yml`), using the template's placeholder secrets. `main` requires that build to pass. There is no automatic deploy: firmware reaches the device over USB.
 
 ## Layout
 
@@ -50,6 +50,7 @@ src/views/            one header per view, plus the view router
 src/util/             local time conversion
 src/icons/            weather and UI icon bitmaps (24, 36 and 64 px)
 test/                 host-side unit tests
+sim/                  screen simulator: draws the views to PNG files
 scripts/              gen-secrets.ps1
 docs/                 wiring
 ```
@@ -59,6 +60,25 @@ docs/                 wiring
 The view on screen refreshes by itself: weather every 30 minutes, news every hour, the time view every 5 minutes. If a fetch fails, the screen keeps what it was showing and the device tries again 5 minutes later. A full refresh of this panel takes about 15 seconds and flashes, so the intervals are deliberately long; the time view shows hours and minutes only.
 
 Timestamps from the API are UTC. `src/util/LocalTime.h` converts them to US Central time, daylight saving included. To use another timezone, change `LOCAL_TIMEZONE` there to that zone's POSIX TZ rule.
+
+## Screen simulator
+
+`sim/` draws the screens on a computer, without the board, and writes them as PNG files:
+
+```powershell
+python sim/render.py
+python sim/render.py --live
+```
+
+The first uses the sample data in `sim/fixtures`; `--live` fetches today's data from the real API using `src/config/secrets.h`. Images land in `sim/out/`. Run `pio run -e esp32dev` once first, because the simulator compiles against the libraries that build downloads. It needs a C++ compiler: g++ or clang++, or Visual Studio's C++ tools on Windows. PlatformIO's own Python works if none is on your PATH: `~\.platformio\penv\Scripts\python.exe`.
+
+What is real and what is a stand-in:
+
+- **Real:** the view code in `src/views`, the Adafruit GFX library (the same version the firmware links) and ArduinoJson. Text, fonts, lines and icons are computed by the same code as on the device.
+- **Stand-in:** WiFi, the HTTP client, and the display class. The display stand-in follows GxEPD2's rules for each pixel: black, white and red are kept, other colours become white, and the screen is drawn in four pages.
+- **Not modelled:** the panel itself. Refresh time, ghosting, and how the inks look in real light only show on the hardware.
+
+CI renders the sample screens on every pull request and attaches them to the run as the `screens` artifact.
 
 ## Tests
 

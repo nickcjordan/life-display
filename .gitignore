@@ -7,6 +7,9 @@
 # Secrets - DO NOT COMMIT
 src/config/secrets.h
 
+# Screen simulator output
+sim/out/
+
 # Build artifacts
 *.o
 *.elf
