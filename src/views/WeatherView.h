@@ -79,6 +79,32 @@ private:
         return String(timeStr);
     }
 
+    // Draws a temperature centred on centerX, followed by a degree ring (the
+    // fonts in use have no degree sign). Uses the current font; baselineY is
+    // the text baseline, and the ring sits level with the top of the digits.
+    void drawTemperature(EpdDisplay& display, int value, int16_t centerX, int16_t baselineY,
+                         int16_t ringRadius, int16_t ringThickness, uint16_t color) {
+        char text[8];
+        snprintf(text, sizeof(text), "%d", value);
+
+        int16_t x1, y1;
+        uint16_t w, h;
+        display.getTextBounds(text, 0, 0, &x1, &y1, &w, &h);
+
+        const int16_t gap = 3;
+        int16_t left = centerX - (w + gap + 2 * ringRadius) / 2;
+
+        display.setTextColor(color);
+        display.setCursor(left - x1, baselineY);
+        display.print(text);
+
+        int16_t ringX = left + w + gap + ringRadius;
+        int16_t ringY = baselineY + y1 + ringRadius;
+        for (int16_t t = 0; t < ringThickness; t++) {
+            display.drawCircle(ringX, ringY, ringRadius - t, color);
+        }
+    }
+
     // Helper function to shorten time for graph x-axis
     // Input: "1:00 AM" -> Output: "1 AM"
     String shortenTime(String time) {
@@ -161,11 +187,12 @@ public:
                     feelsLike(0), humidity(0), windSpeed(0), windGust(0), windDirection(0),
                     uvIndex(0.0) {}
 
-    void render(GxEPD2_3C<GxEPD2_750c_Z08, GxEPD2_750c_Z08::HEIGHT / 4>& display) override {
+    void render(EpdDisplay& display) override {
         display.setFullWindow();
         display.firstPage();
         do {
             display.fillScreen(GxEPD_WHITE);
+            resetText(display);
 
             if (!dataFetched) {
                 // Show loading message
@@ -229,7 +256,7 @@ public:
             // Condition text below icon
             display.setFont(&FreeSans9pt7b);
             display.setTextColor(GxEPD_BLACK);
-            String shortCondition = condition.length() > 14 ? condition.substring(0, 14) : condition;
+            String shortCondition = fitText(display, condition, colWidth - 4);
             display.getTextBounds(shortCondition.c_str(), 0, 0, &x1, &y1, &w, &h);
             display.setCursor(col1X + (colWidth - w) / 2, topY + 145);
             display.print(shortCondition.c_str());
@@ -243,13 +270,7 @@ public:
             // Large temperature
             display.setFont(&FreeSansBold24pt7b);
             display.setTextColor(GxEPD_BLACK);
-            snprintf(tempStr, sizeof(tempStr), "%d", temperature);
-            display.getTextBounds(tempStr, 0, 0, &x1, &y1, &w, &h);
-            display.setCursor(col2X + (colWidth - w) / 2 - 8, topY + 90);
-            display.print(tempStr);
-            // Degree symbol
-            display.setFont(&FreeSans9pt7b);
-            display.print("o");
+            drawTemperature(display, temperature, col2X + colWidth / 2, topY + 90, 6, 2, GxEPD_BLACK);
 
             // Feels like below (smaller, red)
             display.setFont();
@@ -552,10 +573,7 @@ public:
                     // Draw temperature value below the point (larger text)
                     display.setFont(&FreeSans9pt7b);
                     display.setTextColor(GxEPD_BLACK);
-                    snprintf(tempStr, sizeof(tempStr), "%do", hourly[i].temperature);
-                    display.getTextBounds(tempStr, 0, 0, &x1, &y1, &w, &h);
-                    display.setCursor(centerX - w/2, tempY + 18);
-                    display.print(tempStr);
+                    drawTemperature(display, hourly[i].temperature, centerX, tempY + 18, 3, 1, GxEPD_BLACK);
 
                     // Draw precipitation below temperature (in red, smaller)
                     if (hourly[i].precipitation > 0) {
