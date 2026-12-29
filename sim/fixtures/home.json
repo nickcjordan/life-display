@@ -59,7 +59,8 @@
       "condition": "light rain",
       "icon": "rain",
       "rainChance": 70
-    }
+    },
+    "alert": null
   },
   "headlines": [
     {

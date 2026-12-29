@@ -124,6 +124,22 @@ protected:
         display.setTextColor(GxEPD_BLACK);
     }
 
+    // Height of the band drawAlertBand draws.
+    static const int16_t ALERT_BAND_HEIGHT = 21;
+
+    // Draws an official weather alert as white bold text centred on a solid
+    // black band, so it stands out by shape and contrast, not colour. Text
+    // too wide for the band ends in "...". Leaves the text colour black.
+    void drawAlertBand(EpdDisplay& display, const String& text, int16_t x, int16_t y, int16_t width) {
+        display.fillRect(x, y, width, ALERT_BAND_HEIGHT, GxEPD_BLACK);
+        display.setFont(&FreeSansBold9pt7b);
+        display.setTextColor(GxEPD_WHITE);
+        String shown = fitText(display, text, width - 16);
+        display.setCursor(x + (width - (int16_t)textWidth(display, shown)) / 2, y + 15);
+        display.print(shown.c_str());
+        display.setTextColor(GxEPD_BLACK);
+    }
+
     // What a view shows while it has no data at all: loadingText before the
     // first fetch, and a plain statement that data could not be fetched
     // after a failed one.

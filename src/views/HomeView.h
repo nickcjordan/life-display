@@ -54,6 +54,7 @@ private:
     int high;
     int low;
     int rainChance;
+    String alertText;   // an official weather alert, ready to draw; empty if none
 
     Hour hours[MAX_HOURS];
     int hourCount;
@@ -153,8 +154,9 @@ private:
         display.print(line);
     }
 
-    // Middle: six two-hour steps on the left, tomorrow on the right.
-    void drawForecast(EpdDisplay& display) {
+    // Middle: six two-hour steps on the left, tomorrow on the right. top is
+    // normally 0; it moves the strip down when an alert band sits above it.
+    void drawForecast(EpdDisplay& display, int16_t top) {
         if (!hasWeather) return;
 
         const int16_t columnWidth = 98;
@@ -165,19 +167,19 @@ private:
 
             display.setFont(&FreeSans9pt7b);
             display.setTextColor(GxEPD_BLACK);
-            display.setCursor(centerX - textWidth(display, hours[i].time) / 2, 166);
+            display.setCursor(centerX - textWidth(display, hours[i].time) / 2, top + 166);
             display.print(hours[i].time.c_str());
 
-            WeatherIcons::drawIcon(display, hours[i].icon.c_str(), centerX - 18, 172, 36);
+            WeatherIcons::drawIcon(display, hours[i].icon.c_str(), centerX - 18, top + 172, 36);
 
             display.setFont(&FreeSansBold12pt7b);
-            drawTemperature(display, hours[i].temperature, centerX, 234, 4, 2, GxEPD_BLACK);
+            drawTemperature(display, hours[i].temperature, centerX, top + 234, 4, 2, GxEPD_BLACK);
 
             // The % sign is what tells a rain chance from a temperature.
             if (hours[i].rainChance > 0) {
                 display.setFont(&FreeSans9pt7b);
                 snprintf(line, sizeof(line), "%d%%", hours[i].rainChance);
-                display.setCursor(centerX - textWidth(display, line) / 2, 258);
+                display.setCursor(centerX - textWidth(display, line) / 2, top + 258);
                 display.print(line);
             }
         }
@@ -186,27 +188,27 @@ private:
 
         const int16_t panelX = 622;
         const int16_t panelWidth = 800 - 16 - panelX;
-        display.drawFastVLine(608, 152, 108, GxEPD_BLACK);
+        display.drawFastVLine(608, top + 152, 108 - top, GxEPD_BLACK);
 
         display.setFont(&FreeSansBold9pt7b);
         display.setTextColor(GxEPD_BLACK);
-        display.setCursor(panelX, 166);
+        display.setCursor(panelX, top + 166);
         display.print("Tomorrow");
 
-        WeatherIcons::drawIcon(display, tomorrowIcon.c_str(), panelX, 174, 36);
+        WeatherIcons::drawIcon(display, tomorrowIcon.c_str(), panelX, top + 174, 36);
 
         display.setFont(&FreeSans12pt7b);
         snprintf(line, sizeof(line), "%d - %d", tomorrowLow, tomorrowHigh);
-        display.setCursor(panelX + 48, 200);
+        display.setCursor(panelX + 48, top + 200);
         display.print(line);
 
         display.setFont(&FreeSans9pt7b);
-        display.setCursor(panelX, 234);
+        display.setCursor(panelX, top + 234);
         display.print(fitText(display, tomorrowCondition, panelWidth).c_str());
 
         if (tomorrowRainChance > 0) {
             snprintf(line, sizeof(line), "Rain %d%%", tomorrowRainChance);
-            display.setCursor(panelX, 256);
+            display.setCursor(panelX, top + 256);
             display.print(line);
         }
     }
@@ -284,7 +286,7 @@ public:
             // When the screen was last drawn or, if the data is out of
             // date, a notice saying since when.
             if (staleNotice.length() > 0) {
-                drawNotice(display, staleNotice, 16, 107, 300, NOTICE_LEFT);
+                drawNotice(display, staleNotice, 16, 103, 300, NOTICE_LEFT);
             } else {
                 display.setFont(&FreeSans9pt7b);
                 display.setCursor(16, 124);
@@ -292,8 +294,18 @@ public:
             }
 
             drawCurrentWeather(display);
-            drawRule(display, 140);
-            drawForecast(display);
+
+            // An official weather alert takes the place of the rule under
+            // the top band.
+            // The forecast strip moves down a little to make room for it.
+            int16_t forecastTop = 0;
+            if (hasWeather && alertText.length() > 0) {
+                drawAlertBand(display, alertText, 16, 133, 768);
+                forecastTop = 6;
+            } else {
+                drawRule(display, 140);
+            }
+            drawForecast(display, forecastTop);
             drawRule(display, 270);
             drawHeadlines(display);
 
@@ -331,6 +343,12 @@ public:
             high = weather["high"] | 0;
             low = weather["low"] | 0;
             rainChance = weather["rainChance"] | 0;
+
+            alertText = "";
+            JsonObjectConst alert = weather["alert"];
+            if (!alert.isNull()) {
+                alertText = String("WEATHER ALERT: ") + text(alert["event"]) + " " + text(alert["until"]);
+            }
 
             for (JsonObjectConst hour : weather["hours"].as<JsonArrayConst>()) {
                 if (hourCount >= MAX_HOURS) break;
