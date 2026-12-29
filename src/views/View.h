@@ -69,6 +69,32 @@ protected:
         display.print(text);
     }
 
+    // Draws a temperature centred on centerX, followed by a degree ring (the
+    // fonts in use have no degree sign). Uses the current font; baselineY is
+    // the text baseline, and the ring sits level with the top of the digits.
+    void drawTemperature(EpdDisplay& display, int value, int16_t centerX, int16_t baselineY,
+                         int16_t ringRadius, int16_t ringThickness, uint16_t color) {
+        char text[8];
+        snprintf(text, sizeof(text), "%d", value);
+
+        int16_t x1, y1;
+        uint16_t w, h;
+        display.getTextBounds(text, 0, 0, &x1, &y1, &w, &h);
+
+        const int16_t gap = 3;
+        int16_t left = centerX - (w + gap + 2 * ringRadius) / 2;
+
+        display.setTextColor(color);
+        display.setCursor(left - x1, baselineY);
+        display.print(text);
+
+        int16_t ringX = left + w + gap + ringRadius;
+        int16_t ringY = baselineY + y1 + ringRadius;
+        for (int16_t t = 0; t < ringThickness; t++) {
+            display.drawCircle(ringX, ringY, ringRadius - t, color);
+        }
+    }
+
     // Returns text shortened to end in "..." so that it is no wider than
     // maxWidth in the current font.
     String withEllipsis(EpdDisplay& display, String text, uint16_t maxWidth) {

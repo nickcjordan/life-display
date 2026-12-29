@@ -5,6 +5,7 @@
 #include <SPI.h>
 #include <GxEPD2_3C.h>
 #include "views/ViewRouter.h"
+#include "views/HomeView.h"
 #include "views/WeatherView.h"
 #include "views/TimeView.h"
 #include "views/NewsView.h"
@@ -22,6 +23,7 @@ GxEPD2_3C<GxEPD2_750c_Z08, GxEPD2_750c_Z08::HEIGHT / 4> display(
 );
 
 ViewRouter router;
+HomeView homeView;
 WeatherView weatherView;
 TimeView timeView;
 NewsView newsView;
@@ -163,9 +165,10 @@ void setup() {
 
     // Register views
     Serial.println("Registering views...");
+    router.registerView(&homeView);
     router.registerView(&weatherView);
-    router.registerView(&timeView);
     router.registerView(&newsView);
+    router.registerView(&timeView);
 
     // Setup LED
     Serial.println("Setting up LED...");
@@ -210,7 +213,7 @@ void setup() {
 
     // Set initial view to weather (will fetch data on first render)
     Serial.println("\\n--- Setting Initial View ---");
-    router.setCurrentView("weather");
+    router.setCurrentView("home");
 
     // Initial render
     Serial.println("\\n--- Initial Render ---");
@@ -218,7 +221,7 @@ void setup() {
     updateAndRender();
 
     Serial.println("\\n=== Setup complete! ===");
-    Serial.println("Display is showing weather view.");
+    Serial.println("Display is showing home view.");
     Serial.println("Button 1 (GPIO 32): Cycle between views");
     Serial.println("Button 2 (GPIO 33): Jump to news view");
 }

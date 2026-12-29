@@ -28,7 +28,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LIBDEPS = os.path.join(ROOT, ".pio", "libdeps", "esp32dev")
 BUILD = os.path.join(ROOT, ".pio", "sim")
 SECRETS = os.path.join(ROOT, "src", "config", "secrets.h")
-ENDPOINTS = ("weather", "time", "news")
+ENDPOINTS = ("home", "weather", "time", "news")
 
 # Same JSON number settings as platformio.ini, so values parse identically.
 DEFINES = [
@@ -158,7 +158,7 @@ def ppm_to_png(ppm_path, png_path):
 def main():
     parser = argparse.ArgumentParser(description="Render the firmware's screens to PNG files.")
     parser.add_argument("--live", action="store_true", help="use today's data from the real API (needs src/config/secrets.h)")
-    parser.add_argument("--fixtures", default=os.path.join(ROOT, "sim", "fixtures"), help="folder with weather.json, time.json and news.json")
+    parser.add_argument("--fixtures", default=os.path.join(ROOT, "sim", "fixtures"), help="folder with home.json, weather.json, time.json and news.json")
     parser.add_argument("--out", default=os.path.join(ROOT, "sim", "out"), help="folder for the PNG files")
     parser.add_argument("--quiet", action="store_true", help="hide the views' serial output")
     args = parser.parse_args()

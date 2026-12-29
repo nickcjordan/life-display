@@ -4,12 +4,13 @@
 //   sim <fixture-dir> <output-dir>
 //
 // Each view fetches its data through the HTTP stand-in, which serves
-// <fixture-dir>/weather.json, time.json and news.json. One .ppm image is
+// <fixture-dir>/home.json, weather.json, time.json and news.json. One .ppm image is
 // written per screen; sim/render.py builds this program and converts them
 // to PNG.
 #include <Arduino.h>
 #include <GxEPD2_3C.h>
 #include <HTTPClient.h>
+#include "views/HomeView.h"
 #include "views/NewsView.h"
 #include "views/TimeView.h"
 #include "views/WeatherView.h"
@@ -50,6 +51,9 @@ int main(int argc, char** argv) {
     LocalTime::begin();
     Display display;
     bool ok = true;
+
+    HomeView home;
+    ok &= show(home, display, out + "/home.ppm");
 
     WeatherView weather;
     ok &= show(weather, display, out + "/weather.ppm");

@@ -1,6 +1,6 @@
 # Life Display
 
-Firmware for an always-on e-ink dashboard: an ESP32 driving a 7.5" 800×480 white/black/red e-paper panel. It shows weather, time and news, with more views planned.
+Firmware for an always-on e-ink dashboard: an ESP32 driving a 7.5" 800×480 white/black/red e-paper panel. Its default screen is a home dashboard (date, current weather, the next twelve hours, tomorrow and the top headlines); it also has full weather, news and time views.
 
 The data comes from a small AWS backend in the companion repo, `life-display-api`. The ESP32 never talks to third-party services directly.
 
@@ -12,7 +12,7 @@ The data comes from a small AWS backend in the companion repo, `life-display-api
 | Time | Greeting, time, date | `GET /time` |
 | News | Ten headlines, five per page, pages rotate every two minutes | `GET /news` |
 
-Button 1 cycles through the views. Button 2 jumps to news.
+Button 1 cycles through the views: home, weather, news, time. Button 2 jumps to news.
 
 ## Hardware
 
@@ -58,7 +58,7 @@ docs/                 wiring
 
 ## Refresh and time
 
-The view on screen refreshes by itself: weather every 30 minutes, news every hour, the time view every 5 minutes. If a fetch fails, the screen keeps what it was showing and the device tries again 5 minutes later. A full refresh of this panel takes about 15 seconds and flashes, so the intervals are deliberately long; the time view shows hours and minutes only.
+The view on screen refreshes by itself: home and weather every 30 minutes, news every hour, the time view every 5 minutes. If a fetch fails, the screen keeps what it was showing and the device tries again 5 minutes later. A full refresh of this panel takes about 15 seconds and flashes, so the intervals are deliberately long; the time view shows hours and minutes only.
 
 Timestamps from the API are UTC. `src/util/LocalTime.h` converts them to US Central time, daylight saving included. To use another timezone, change `LOCAL_TIMEZONE` there to that zone's POSIX TZ rule.
 
