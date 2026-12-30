@@ -112,14 +112,14 @@ int main(int argc, char** argv) {
         ok &= writePpm(display, out + "/" + view->getName() + "-alert.ppm");
     }
 
-    // The weather view at night, and without its scene.
+    // The home view at night, and without its picture.
     for (const char* variant : {"night", "no-scene"}) {
         sim::fixtureDir = fixtures + "/" + variant;
-        WeatherView view;
+        HomeView view;
         view.update();
         if (!view.lastUpdateSucceeded()) continue;
         view.render(display);
-        ok &= writePpm(display, out + "/weather-" + variant + ".ppm");
+        ok &= writePpm(display, out + "/home-" + variant + ".ppm");
     }
 
     // What a screen shows when the device has never managed to fetch data.

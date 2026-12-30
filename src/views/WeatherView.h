@@ -8,14 +8,12 @@
 #include <ArduinoJson.h>
 #include "../network/Api.h"
 #include "../util/LocalTime.h"
-#include "../util/ScenePicture.h"
 
 // Include smooth fonts for better typography
 #include <Fonts/FreeSansBold24pt7b.h>  // Large temperature
 #include <Fonts/FreeSans12pt7b.h>      // Condition text
 #include <Fonts/FreeSans9pt7b.h>       // Labels and small text
 #include <Fonts/FreeSansBold9pt7b.h>   // Day names
-#include <Fonts/FreeSansBold12pt7b.h>  // Condition on the scene
 
 class WeatherView : public View {
 private:
@@ -157,24 +155,6 @@ private:
         return info;
     }
 
-    // The scene is a picture of the current weather, drawn by the API. It is
-    // kept between fetches; hasScene says whether it matches the data above.
-    uint8_t* sceneData = nullptr;
-    bool hasScene = false;
-
-    static const int16_t STRIP_BOTTOM = ScenePicture::HEIGHT + 32;
-
-    // Fetches the scene for the weather just fetched. Needs WiFi on.
-    bool fetchScene() {
-        if (sceneData == nullptr) sceneData = (uint8_t*)malloc(ScenePicture::TOTAL_BYTES);
-        if (sceneData == nullptr) {
-            Serial.println("Not enough memory for the weather scene");
-            return false;
-        }
-        return Api::getBytes("/weather/scene", sceneData, ScenePicture::TOTAL_BYTES) &&
-               ScenePicture::isValid(sceneData, ScenePicture::TOTAL_BYTES);
-    }
-
     static const char* uvLevelName(float uv) {
         if (uv < 3) return "Low";
         if (uv < 6) return "Moderate";
@@ -183,97 +163,7 @@ private:
         return "Extreme";
     }
 
-    // The top of the screen when there is a scene: the picture, the current
-    // conditions printed on the sky, and a black strip of figures under it.
-    void drawSceneHeader(EpdDisplay& display) {
-        display.drawBitmap(0, 0, ScenePicture::blackPlane(sceneData), ScenePicture::WIDTH, ScenePicture::HEIGHT, GxEPD_BLACK);
-        display.drawBitmap(0, 0, ScenePicture::redPlane(sceneData), ScenePicture::WIDTH, ScenePicture::HEIGHT, GxEPD_RED);
-
-        const uint16_t ink = ScenePicture::whiteText(sceneData) ? GxEPD_WHITE : GxEPD_BLACK;
-        char line[32];
-
-        // The largest font in use, doubled, with a degree ring
-        display.setTextColor(ink);
-        display.setFont(&FreeSansBold24pt7b);
-        display.setTextSize(2);
-        snprintf(line, sizeof(line), "%d", temperature);
-        const int16_t left = 20;
-        const int16_t ring = 9;
-        int16_t tempWidth = textWidth(display, line);
-        drawTemperature(display, temperature, left + (tempWidth + 3 + 2 * ring) / 2, 78, ring, 3, ink);
-        display.setTextSize(1);
-
-        // The condition, how it feels, and today's range
-        const int16_t detailX = left + tempWidth + 3 + 2 * ring + 14;
-        String label = condition;
-        if (label.length() > 0) label = String((char)toupper(label.charAt(0))) + label.substring(1);
-        display.setFont(&FreeSansBold12pt7b);
-        display.setCursor(detailX, 28);
-        display.print(fitText(display, label, 520 - detailX).c_str());
-
-        display.setFont(&FreeSans9pt7b);
-        snprintf(line, sizeof(line), "Feels like %d", feelsLike);
-        display.setCursor(detailX, 53);
-        display.print(line);
-        if (dailyCount > 0) {
-            snprintf(line, sizeof(line), "Low %d   High %d", daily[0].low, daily[0].high);
-            display.setCursor(detailX, 76);
-            display.print(line);
-        }
-
-        // Top right: when this was measured, or since when it is out of date
-        const int16_t rightEdge = 800 - 12;
-        if (staleNotice.length() > 0) {
-            drawNotice(display, staleNotice, rightEdge, 4, 200, NOTICE_RIGHT);
-        } else {
-            String asOf = fitText(display, String("As of ") + currentTime + "  " + location, 230);
-            display.setCursor(rightEdge - textWidth(display, asOf), 21);
-            display.print(asOf.c_str());
-        }
-
-        drawFigureStrip(display);
-    }
-
-    // Six figures in white on a black strip, the space between them shared
-    // out evenly.
-    void drawFigureStrip(EpdDisplay& display) {
-        const int COUNT = 6;
-        int rainChance = (hourlyCount > 0) ? hourly[0].precipitation : 0;
-        char uv[24];
-        snprintf(uv, sizeof(uv), "UV %.0f %s", uvIndex, uvLevelName(uvIndex));
-        const String figures[COUNT] = {
-            String("Sunrise ") + formatTime(sunrise),
-            String("Sunset ") + formatTime(sunset),
-            String("Humidity ") + humidity + "%",
-            String("Wind ") + windSpeed + " mph " + getWindDirection(windDirection),
-            String(uv),
-            String("Rain ") + rainChance + "%",
-        };
-
-        const int16_t top = ScenePicture::HEIGHT;
-        const int16_t height = STRIP_BOTTOM - top;
-        display.fillRect(0, top, 800, height, GxEPD_BLACK);
-        display.setFont(&FreeSansBold9pt7b);
-        display.setTextColor(GxEPD_WHITE);
-
-        int16_t widths[COUNT];
-        int16_t total = 0;
-        for (int i = 0; i < COUNT; i++) {
-            widths[i] = textWidth(display, figures[i]);
-            total += widths[i];
-        }
-        const int16_t gap = (800 - total) / COUNT;
-        int16_t x = gap / 2;
-        for (int i = 0; i < COUNT; i++) {
-            display.setCursor(x, top + 21);
-            display.print(figures[i].c_str());
-            x += widths[i] + gap;
-            if (i < COUNT - 1) display.drawFastVLine(x - gap / 2, top + 8, height - 16, GxEPD_WHITE);
-        }
-        display.setTextColor(GxEPD_BLACK);
-    }
-
-    // The top of the screen without a scene: 5 equal-width columns.
+    // The top of the screen: 5 equal-width columns.
     // Column 1: Current Conditions (full height) - time, location, icon, condition
     // Column 2: Temperature (full height) - thermometer, temp, feels like, high/low
     // Column 3: Top = Sunrise/Sunset, Bottom = UV Index
@@ -580,12 +470,10 @@ public:
             }
 
             // Display: 800x480
-            // Top: the weather scene with the current conditions on it and a
-            // strip of figures below, or plain tiles when there is no scene.
+            // Top: tiles with the current conditions
             // Middle: Hourly graph
             // Bottom: 7-day forecast
-            if (hasScene) drawSceneHeader(display);
-            else drawTileHeader(display);
+            drawTileHeader(display);
 
             int16_t x1, y1;
             uint16_t w, h;
@@ -608,19 +496,11 @@ public:
                 int16_t graphHeight = availableSpace - 10;
                 int16_t graphStartY = topSectionBottom + boxSpacing + 5;
 
-                // The scene header reaches a little lower than the tiles do.
-                if (hasScene && alertText.length() == 0) {
-                    graphStartY += 4;
-                    graphHeight -= 4;
-                }
-
                 // An official weather alert gets a band across the top of
                 // this section, and the graph gives up that much height.
                 if (alertText.length() > 0) {
-                    // Under the scene's black strip it leaves a white gap,
-                    // so the two do not run together.
-                    int16_t alertY = hasScene ? STRIP_BOTTOM + 3 : topSectionBottom + 5;
-                    int16_t used = alertY + ALERT_BAND_HEIGHT + 2 - (topSectionBottom + 5);
+                    int16_t alertY = topSectionBottom + 5;
+                    int16_t used = ALERT_BAND_HEIGHT + 2;
                     drawAlertBand(display, alertText, margin, alertY, 800 - 2 * margin);
                     graphStartY += used;
                     graphHeight -= used;
@@ -802,19 +682,8 @@ public:
     void update() override {
         Serial.println("WeatherView: Fetching weather data...");
 
-        // Without the scene the screen still works, so only the data decides
-        // whether this update succeeded.
         JsonDocument doc;
-        bool fetched = Api::connect();
-        if (fetched) {
-            fetched = Api::getJson("/weather", doc);
-            if (fetched) {
-                hasScene = fetchScene();
-                if (!hasScene) Serial.println("No weather scene; drawing the plain header");
-            }
-            Api::disconnect();
-        }
-        if (!fetched) {
+        if (!Api::fetchJson("/weather", doc)) {
             lastFetchOk = false;
             return;
         }

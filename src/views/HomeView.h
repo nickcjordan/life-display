@@ -1,5 +1,6 @@
-// Home dashboard: the default screen. The date, current weather, the next
-// twelve hours, tomorrow and the top headlines, from one request to /home.
+// Home dashboard: the default screen. A picture of the house in the current
+// weather with the conditions printed on its sky, the date, the next twelve
+// hours, tomorrow and the top headlines, from /home and /weather/scene.
 #ifndef HOME_VIEW_H
 #define HOME_VIEW_H
 
@@ -8,6 +9,7 @@
 #include <ArduinoJson.h>
 #include "../network/Api.h"
 #include "../util/LocalTime.h"
+#include "../util/ScenePicture.h"
 
 #include <Fonts/FreeSans9pt7b.h>
 #include <Fonts/FreeSansBold9pt7b.h>
@@ -54,6 +56,7 @@ private:
     int high;
     int low;
     int rainChance;
+    int windSpeed;
     String alertText;   // an official weather alert, ready to draw; empty if none
 
     Hour hours[MAX_HOURS];
@@ -68,6 +71,16 @@ private:
 
     Headline headlines[MAX_HEADLINES];
     int headlineCount;
+
+    // The scene is a picture of the current weather, drawn by the API. It is
+    // kept between fetches; hasScene says whether it matches the data above.
+    uint8_t* sceneData = nullptr;
+    bool hasScene = false;
+
+    // Where the parts of the screen meet
+    static const int16_t STRIP_TOP = ScenePicture::HEIGHT;
+    static const int16_t STRIP_BOTTOM = STRIP_TOP + 38;
+    static const int16_t HEADLINES_TOP = 308;
 
     bool dataFetched;   // true once any fetch has succeeded; old data stays on screen after a failed refresh
     bool lastFetchOk;   // result of the most recent fetch
@@ -101,61 +114,95 @@ private:
         display.fillRect(16, y, 768, 2, GxEPD_BLACK);
     }
 
-    // Top right: icon, large temperature, and a column of details.
-    void drawCurrentWeather(EpdDisplay& display) {
-        if (!hasWeather) {
-            display.setFont(&FreeSans12pt7b);
-            display.setTextColor(GxEPD_BLACK);
-            display.setCursor(360, 76);
-            display.print("Weather is unavailable right now.");
-            return;
+    // Fetches the scene for the weather just fetched. Needs WiFi on.
+    bool fetchScene() {
+        if (sceneData == nullptr) sceneData = (uint8_t*)malloc(ScenePicture::TOTAL_BYTES);
+        if (sceneData == nullptr) {
+            Serial.println("Not enough memory for the weather scene");
+            return false;
         }
-
-        WeatherIcons::drawIcon(display, icon.c_str(), 346, 34, 64);
-
-        // The largest font in use, doubled
-        display.setFont(&FreeSansBold24pt7b);
-        display.setTextSize(2);
-        drawTemperature(display, temperature, 510, 100, 9, 3, GxEPD_BLACK);
-        display.setTextSize(1);
-
-        const int16_t detailX = 622;
-        const int16_t detailWidth = 800 - 16 - detailX;
-        char line[32];
-
-        // The condition on one larger line if it fits, otherwise on two
-        // smaller ones ("thunderstorm with heavy rain").
-        display.setTextColor(GxEPD_BLACK);
-        display.setFont(&FreeSans12pt7b);
-        if (textWidth(display, condition) <= detailWidth) {
-            display.setCursor(detailX, 44);
-            display.print(condition.c_str());
-            display.setFont(&FreeSans9pt7b);
-        } else {
-            display.setFont(&FreeSans9pt7b);
-            String conditionLines[2];
-            int conditionLineCount = wrapToWidth(display, condition, detailWidth, conditionLines, 2);
-            for (int i = 0; i < conditionLineCount; i++) {
-                display.setCursor(detailX, 30 + i * 18);
-                display.print(conditionLines[i].c_str());
-            }
-        }
-
-        snprintf(line, sizeof(line), "Feels like %d", feelsLike);
-        display.setCursor(detailX, 70);
-        display.print(line);
-
-        snprintf(line, sizeof(line), "Low %d  High %d", low, high);
-        display.setCursor(detailX, 92);
-        display.print(line);
-
-        snprintf(line, sizeof(line), "Rain today %d%%", rainChance);
-        display.setCursor(detailX, 114);
-        display.print(line);
+        return Api::getBytes("/weather/scene", sceneData, ScenePicture::TOTAL_BYTES) &&
+               ScenePicture::isValid(sceneData, ScenePicture::TOTAL_BYTES);
     }
 
-    // Middle: six two-hour steps on the left, tomorrow on the right. top is
-    // normally 0; it moves the strip down when an alert band sits above it.
+    // Top: the picture with the current conditions printed on its sky.
+    // Without a picture, the same words on white beside a weather icon.
+    void drawScene(EpdDisplay& display) {
+        uint16_t ink = GxEPD_BLACK;
+        if (hasScene) {
+            display.drawBitmap(0, 0, ScenePicture::blackPlane(sceneData), ScenePicture::WIDTH, ScenePicture::HEIGHT, GxEPD_BLACK);
+            display.drawBitmap(0, 0, ScenePicture::redPlane(sceneData), ScenePicture::WIDTH, ScenePicture::HEIGHT, GxEPD_RED);
+            if (ScenePicture::whiteText(sceneData)) ink = GxEPD_WHITE;
+        } else if (hasWeather) {
+            WeatherIcons::drawIcon(display, icon.c_str(), 640, 50, 64);
+        }
+        display.setTextColor(ink);
+
+        if (hasWeather) {
+            char line[32];
+
+            // The largest font in use, doubled, with a degree ring
+            display.setFont(&FreeSansBold24pt7b);
+            display.setTextSize(2);
+            snprintf(line, sizeof(line), "%d", temperature);
+            const int16_t left = 20;
+            const int16_t ring = 9;
+            int16_t tempWidth = textWidth(display, line);
+            drawTemperature(display, temperature, left + (tempWidth + 3 + 2 * ring) / 2, 78, ring, 3, ink);
+            display.setTextSize(1);
+
+            const int16_t detailX = left + tempWidth + 3 + 2 * ring + 14;
+            String label = condition;
+            if (label.length() > 0) label = String((char)toupper(label.charAt(0))) + label.substring(1);
+            display.setFont(&FreeSansBold12pt7b);
+            display.setCursor(detailX, 28);
+            display.print(fitText(display, label, 520 - detailX).c_str());
+
+            display.setFont(&FreeSans9pt7b);
+            snprintf(line, sizeof(line), "Feels like %d", feelsLike);
+            display.setCursor(detailX, 53);
+            display.print(line);
+            snprintf(line, sizeof(line), "Low %d   High %d", low, high);
+            display.setCursor(detailX, 76);
+            display.print(line);
+        } else {
+            display.setFont(&FreeSans12pt7b);
+            display.setCursor(20, 76);
+            display.print("Weather is unavailable right now.");
+        }
+
+        // Top right: when the data was built, or since when it is out of date
+        const int16_t rightEdge = 800 - 12;
+        if (staleNotice.length() > 0) {
+            drawNotice(display, staleNotice, rightEdge, 4, 200, NOTICE_RIGHT);
+        } else {
+            String updated = String("Updated ") + updatedAt;
+            display.setFont(&FreeSans9pt7b);
+            display.setCursor(rightEdge - textWidth(display, updated), 21);
+            display.print(updated.c_str());
+        }
+        display.setTextColor(GxEPD_BLACK);
+    }
+
+    // Under the picture: the date and today's wind and rain, white on black.
+    void drawDateStrip(EpdDisplay& display) {
+        display.fillRect(0, STRIP_TOP, 800, STRIP_BOTTOM - STRIP_TOP, GxEPD_BLACK);
+        display.setTextColor(GxEPD_WHITE);
+
+        display.setFont(&FreeSans18pt7b);
+        display.setCursor(16, STRIP_TOP + 29);
+        display.print((dayOfWeek + ", " + monthDay).c_str());
+
+        if (hasWeather) {
+            String figures = String("Wind ") + windSpeed + " mph     Rain today " + rainChance + "%";
+            display.setFont(&FreeSansBold9pt7b);
+            display.setCursor(800 - 16 - textWidth(display, figures), STRIP_TOP + 25);
+            display.print(figures.c_str());
+        }
+        display.setTextColor(GxEPD_BLACK);
+    }
+
+    // Middle: six two-hour steps on the left, tomorrow on the right.
     void drawForecast(EpdDisplay& display, int16_t top) {
         if (!hasWeather) return;
 
@@ -167,19 +214,19 @@ private:
 
             display.setFont(&FreeSans9pt7b);
             display.setTextColor(GxEPD_BLACK);
-            display.setCursor(centerX - textWidth(display, hours[i].time) / 2, top + 166);
+            display.setCursor(centerX - textWidth(display, hours[i].time) / 2, top + 16);
             display.print(hours[i].time.c_str());
 
-            WeatherIcons::drawIcon(display, hours[i].icon.c_str(), centerX - 18, top + 172, 36);
+            WeatherIcons::drawIcon(display, hours[i].icon.c_str(), centerX - 18, top + 21, 36);
 
             display.setFont(&FreeSansBold12pt7b);
-            drawTemperature(display, hours[i].temperature, centerX, top + 234, 4, 2, GxEPD_BLACK);
+            drawTemperature(display, hours[i].temperature, centerX, top + 78, 4, 2, GxEPD_BLACK);
 
             // The % sign is what tells a rain chance from a temperature.
             if (hours[i].rainChance > 0) {
                 display.setFont(&FreeSans9pt7b);
                 snprintf(line, sizeof(line), "%d%%", hours[i].rainChance);
-                display.setCursor(centerX - textWidth(display, line) / 2, top + 258);
+                display.setCursor(centerX - textWidth(display, line) / 2, top + 99);
                 display.print(line);
             }
         }
@@ -188,58 +235,61 @@ private:
 
         const int16_t panelX = 622;
         const int16_t panelWidth = 800 - 16 - panelX;
-        display.drawFastVLine(608, top + 152, 108 - top, GxEPD_BLACK);
+        display.drawFastVLine(608, top + 4, 96, GxEPD_BLACK);
 
         display.setFont(&FreeSansBold9pt7b);
         display.setTextColor(GxEPD_BLACK);
-        display.setCursor(panelX, top + 166);
+        display.setCursor(panelX, top + 16);
         display.print("Tomorrow");
 
-        WeatherIcons::drawIcon(display, tomorrowIcon.c_str(), panelX, top + 174, 36);
+        WeatherIcons::drawIcon(display, tomorrowIcon.c_str(), panelX, top + 23, 36);
 
         display.setFont(&FreeSans12pt7b);
         snprintf(line, sizeof(line), "%d - %d", tomorrowLow, tomorrowHigh);
-        display.setCursor(panelX + 48, top + 200);
+        display.setCursor(panelX + 48, top + 49);
         display.print(line);
 
         display.setFont(&FreeSans9pt7b);
-        display.setCursor(panelX, top + 234);
+        display.setCursor(panelX, top + 78);
         display.print(fitText(display, tomorrowCondition, panelWidth).c_str());
 
         if (tomorrowRainChance > 0) {
             snprintf(line, sizeof(line), "Rain %d%%", tomorrowRainChance);
-            display.setCursor(panelX, top + 256);
+            display.setCursor(panelX, top + 98);
             display.print(line);
         }
     }
 
-    // Bottom: up to three headlines, each with its source and time.
-    void drawHeadlines(EpdDisplay& display) {
+    // Bottom: up to three headlines, each with its source and time. They
+    // share the space below top; titles get maxLines lines at most.
+    void drawHeadlines(EpdDisplay& display, int16_t top, int maxLines) {
         display.setTextColor(GxEPD_BLACK);
 
         if (headlineCount == 0) {
             display.setFont(&FreeSans12pt7b);
-            display.setCursor(16, 310);
+            display.setCursor(16, top + 34);
             display.print("News is unavailable right now.");
             return;
         }
 
-        const int16_t textX = 36;
+        const int16_t textX = 34;
         const int16_t textWidthMax = 800 - 16 - textX;
-        const int16_t slotHeight = 65;
-        const int16_t linePitch = 22;
+        const int16_t slotHeight = (480 - top) / MAX_HEADLINES;
+        const int16_t linePitch = 17;
 
         for (int i = 0; i < headlineCount; i++) {
-            int16_t top = 282 + i * slotHeight;
+            display.setFont(&FreeSansBold9pt7b);
+            String lines[2];
+            int lineCount = wrapToWidth(display, headlines[i].title, textWidthMax, lines, maxLines);
+
+            // Centred in its slot, so short headlines sit evenly too
+            int16_t y = top + i * slotHeight + (slotHeight - (lineCount + 1) * linePitch) / 2;
 
             // A filled square marks the start of each headline.
-            display.fillRect(16, top + 7, 10, 10, GxEPD_RED);
+            display.fillRect(16, y + 4, 9, 9, GxEPD_RED);
 
-            display.setFont(&FreeSansBold12pt7b);
-            String lines[2];
-            int lineCount = wrapToWidth(display, headlines[i].title, textWidthMax, lines, 2);
             for (int line = 0; line < lineCount; line++) {
-                display.setCursor(textX, top + 18 + line * linePitch);
+                display.setCursor(textX, y + 13 + line * linePitch);
                 display.print(lines[line].c_str());
             }
 
@@ -251,13 +301,13 @@ private:
             }
 
             display.setFont(&FreeSans9pt7b);
-            display.setCursor(textX, top + 14 + lineCount * linePitch);
+            display.setCursor(textX, y + 13 + lineCount * linePitch);
             display.print(fitText(display, meta, textWidthMax).c_str());
         }
     }
 
 public:
-    HomeView() : hasWeather(false), temperature(0), feelsLike(0), high(0), low(0), rainChance(0),
+    HomeView() : hasWeather(false), temperature(0), feelsLike(0), high(0), low(0), rainChance(0), windSpeed(0),
                  hourCount(0), hasTomorrow(false), tomorrowHigh(0), tomorrowLow(0), tomorrowRainChance(0),
                  headlineCount(0), dataFetched(false), lastFetchOk(false) {}
 
@@ -273,41 +323,19 @@ public:
                 continue;
             }
 
-            // Top left: the date
-            display.setTextColor(GxEPD_BLACK);
-            display.setFont(&FreeSansBold24pt7b);
-            display.setCursor(16, 54);
-            display.print(dayOfWeek.c_str());
+            drawScene(display);
+            drawDateStrip(display);
 
-            display.setFont(&FreeSans18pt7b);
-            display.setCursor(16, 94);
-            display.print(monthDay.c_str());
-
-            // When the screen was last drawn or, if the data is out of
-            // date, a notice saying since when.
-            if (staleNotice.length() > 0) {
-                drawNotice(display, staleNotice, 16, 103, 300, NOTICE_LEFT);
-            } else {
-                display.setFont(&FreeSans9pt7b);
-                display.setCursor(16, 124);
-                display.print((String("Updated ") + updatedAt).c_str());
-            }
-
-            drawCurrentWeather(display);
-
-            // An official weather alert takes the place of the rule under
-            // the top band.
-            // The forecast strip moves down a little to make room for it.
-            int16_t forecastTop = 0;
+            // An official weather alert gets a band under the date. What is
+            // below moves down, and headlines are cut to one line.
+            int16_t shift = 0;
             if (hasWeather && alertText.length() > 0) {
-                drawAlertBand(display, alertText, 16, 133, 768);
-                forecastTop = 6;
-            } else {
-                drawRule(display, 140);
+                drawAlertBand(display, alertText, 16, STRIP_BOTTOM + 4, 768);
+                shift = ALERT_BAND_HEIGHT + 5;
             }
-            drawForecast(display, forecastTop);
-            drawRule(display, 270);
-            drawHeadlines(display);
+            drawForecast(display, STRIP_BOTTOM + 7 + shift);
+            drawRule(display, HEADLINES_TOP - 8 + shift);
+            drawHeadlines(display, HEADLINES_TOP - 4 + shift, shift > 0 ? 1 : 2);
 
             display.setFont();
         } while (display.nextPage());
@@ -318,8 +346,19 @@ public:
     void update() override {
         Serial.println("HomeView: Fetching home data...");
 
+        // Without the picture the screen still works, so only the data
+        // decides whether this update succeeded.
         JsonDocument doc;
-        if (!Api::fetchJson("/home", doc)) {
+        bool fetched = Api::connect();
+        if (fetched) {
+            fetched = Api::getJson("/home", doc);
+            if (fetched) {
+                hasScene = !doc["weather"].isNull() && fetchScene();
+                if (!hasScene) Serial.println("No weather scene; drawing a plain header");
+            }
+            Api::disconnect();
+        }
+        if (!fetched) {
             lastFetchOk = false;
             return;
         }
@@ -343,6 +382,7 @@ public:
             high = weather["high"] | 0;
             low = weather["low"] | 0;
             rainChance = weather["rainChance"] | 0;
+            windSpeed = weather["windSpeed"] | 0;
 
             alertText = "";
             JsonObjectConst alert = weather["alert"];
