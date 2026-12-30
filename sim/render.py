@@ -134,6 +134,13 @@ def fetch_live(target):
         json.loads(body)  # fail early on a non-JSON answer
         with open(os.path.join(target, name + ".json"), "wb") as f:
             f.write(body)
+    # The weather scene is raw bytes, sent as such only when asked for.
+    request = urllib.request.Request(
+        values["API_BASE_URL"].rstrip("/") + "/weather/scene",
+        headers={"x-api-key": values["API_KEY"], "User-Agent": "life-display-sim/1.0", "Accept": "application/octet-stream"})
+    with urllib.request.urlopen(request, timeout=30) as response:
+        with open(os.path.join(target, "scene.bin"), "wb") as f:
+            f.write(response.read())
 
 
 def ppm_to_png(ppm_path, png_path):
@@ -158,7 +165,7 @@ def ppm_to_png(ppm_path, png_path):
 def main():
     parser = argparse.ArgumentParser(description="Render the firmware's screens to PNG files.")
     parser.add_argument("--live", action="store_true", help="use today's data from the real API (needs src/config/secrets.h)")
-    parser.add_argument("--fixtures", default=os.path.join(ROOT, "sim", "fixtures"), help="folder with home.json, weather.json, time.json and news.json")
+    parser.add_argument("--fixtures", default=os.path.join(ROOT, "sim", "fixtures"), help="folder with home.json, weather.json, scene.bin, time.json and news.json")
     parser.add_argument("--out", default=os.path.join(ROOT, "sim", "out"), help="folder for the PNG files")
     parser.add_argument("--quiet", action="store_true", help="hide the views' serial output")
     args = parser.parse_args()

@@ -8,7 +8,7 @@ The data comes from a small AWS backend in the companion repo, `life-display-api
 
 | View | Shows | Endpoint |
 |------|-------|----------|
-| Weather | Current conditions, 12-hour temperature graph with rain bars, 7-day forecast with range bars, sun, UV, wind, moon, and a band for an official weather alert | `GET /weather` |
+| Weather | A picture of the current weather with the current conditions printed on it, a strip with sun, humidity, wind, UV and rain, 12-hour temperature graph with rain bars, 7-day forecast with range bars, and a band for an official weather alert | `GET /weather`, `GET /weather/scene` |
 | Time | Greeting, time, date | `GET /time` |
 | News | Eight stories from chosen outlets, four per page, pages turn every five minutes | `GET /news` |
 
@@ -90,7 +90,7 @@ What is real and what is a stand-in:
 - **Stand-in:** WiFi, the HTTP client, and the display class. The display stand-in follows GxEPD2's rules for each pixel: black, white and red are kept, other colours become white, and the screen is drawn in four pages.
 - **Not modelled:** the panel itself. Refresh time, ghosting, and how the inks look in real light only show on the hardware.
 
-Besides the normal screens, it draws each view with its out-of-date notice (`home-stale.png` and so on), the no-data screen (`no-data.png`), and home and weather with a weather alert in force (`home-alert.png`, `weather-alert.png`, from `sim/fixtures/alert`).
+Besides the normal screens, it draws each view with its out-of-date notice (`home-stale.png` and so on), the no-data screen (`no-data.png`), home and weather with a weather alert in force (`home-alert.png`, `weather-alert.png`, from `sim/fixtures/alert`), the weather view at night (`weather-night.png`), and the plain header it falls back to when the picture cannot be fetched (`weather-no-scene.png`).
 
 CI renders the sample screens on every pull request and attaches them to the run as the `screens` artifact.
 
