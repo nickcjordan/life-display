@@ -8,7 +8,7 @@ The data comes from a small AWS backend in the companion repo, `life-display-api
 
 | View | Shows | Endpoint |
 |------|-------|----------|
-| Weather | Tiles with the current conditions, sun, humidity, wind, UV, rain and moon, 12-hour temperature graph with rain bars, 7-day forecast with range bars, and a band for an official weather alert | `GET /weather` |
+| Weather | The current conditions with a wind dial, the sun's path and the moon; a 24-hour chart of temperature, chance of rain and gusts with the night shaded; seven days on one temperature scale; and a band for an official weather alert | `GET /weather` |
 | Time | Greeting, time, date | `GET /time` |
 | News | Eight stories from chosen outlets, four per page, pages turn every five minutes | `GET /news` |
 
