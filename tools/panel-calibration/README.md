@@ -42,3 +42,17 @@ Measures what the dithered shades in `src/util/Shade.h` really look like on the 
 The shade chart is drawn twice, once after a white screen and once after a black one, because the previous screen changes greys slightly. The palette is the average, and `spread` in `palette.json` is how far the two disagreed.
 
 The camera is not a colour-measuring instrument. The numbers are good for comparing shades with each other and for drawing previews, not as absolute colours.
+
+## Showing a picture
+
+With the calibration build on the board, `show_image.py` converts any picture to the panel's three inks and draws it:
+
+```powershell
+python tools/panel-calibration/show_image.py picture.jpg
+```
+
+- `--method blue` (default) scatters the ink evenly, `--method diffuse` is sharper and suits photographs, `--method dots` gives round newspaper dots.
+- `--strength` sets how much of the measured tone curve to apply, from 0 to 1. The default is 0.5; photographs look better at 1.
+- `--no-send --out converted.png` writes the converted picture without touching the board.
+
+Red ink is used only where the picture itself is red; every other colour becomes a grey. A picture that is already 800 x 480 in pure white, black and red is sent as it is.

@@ -40,7 +40,7 @@ What the measurements show:
 - **Greys are dependable to about 0.05** when the shaded areas are separate patches or stripes on a mostly white screen, which is how a dashboard would use them. Drawing over a previously black screen gives slightly darker greys than drawing over a white one.
 - **The measurement itself is good to about 0.05.** Two complete runs with different camera settings differed by 0.045 on average and 0.075 at worst. `palette.json` is the second run.
 - **Greys are not even steps.** Half black and half white reflects 35 to 40% of the light, not 50%, and the darkest quarter of the range is crowded together. Use the table, not the fraction.
-- **Covering the whole screen in pattern weakens the black.** When every part of the screen was dithered and much of it red, the same grey patterns came out far lighter (half black measured about 70% where separate patches gave 35 to 40%) and changed with the previous screen. A photograph-like image dithered across the full screen would need its own measurements under those conditions. `FULL` in the calibration build draws that case.
+- **Covering the whole screen in pattern weakens the black.** When every part of the screen was dithered and much of it red, the same grey patterns came out far lighter (half black measured about 70% where separate patches gave 35 to 40%) and changed with the previous screen. A photograph-like image dithered across the full screen would need its own measurements under those conditions. `FULL` in the calibration build draws that case. A later test did not repeat this: see Whole-screen pictures below.
 - **Solid areas are unaffected.** Solid black and solid red measured the same everywhere.
 
 Measured brightness of the greys (1.00 is the panel's white, 0.00 its black):
@@ -53,6 +53,24 @@ Measured brightness of the greys (1.00 is the panel's white, 0.00 its black):
 The pink row gives the green light reflected, which is what makes a pink look lighter or darker; red ink reflects about 60% of the red light however much of it there is.
 
 For anything that has to be read, tell shades apart by how light or dark they are, not by pink against grey: a pink and a grey of the same brightness are hard to tell apart for red-green colour-blind eyes. Pink is safe as decoration.
+
+## Whole-screen pictures
+
+The calibration build can receive a whole 800 x 480 picture over USB and draw it, and `tools/panel-calibration/show_image.py` turns any picture file into the three inks and sends it. Photos of the panel showing eight test pictures are in `docs/images/panel/`.
+
+Six ways of turning tones into ink pixels were compared by drawing black-to-white and red-to-white ramps across the full screen with each and photographing them. The measurements are in `docs/palette/ramps.json`.
+
+- **Every method gave smooth, in-order ramps**, and solid black reached full strength. The weak blacks seen on the edge-to-edge shade chart did not happen, including on a ramp that mixed black with a quarter red.
+- **The previous screen made no difference.** Ramps drawn over a white screen and over a black screen measured within 0.01 of each other.
+- **Blue-noise screening and error diffusion look smoothest.** Neither shows a repeating pattern. Error diffusion is a little sharper and suits photographs; blue noise is steadier in flat areas.
+- **The 4 x 4 pattern in `Shade.h` shows steps** when black and red are mixed in one area, because it has only 16 levels. It is still the right choice for flat fills drawn by the firmware.
+- **Round-dot screens work** and give a deliberate newspaper look, but mixed black and red on one dot screen reads less red than the same amounts scattered.
+- **Tones are closer to even steps than the patch chart suggested.** Half black measured 0.43 to 0.47 in these ramps against 0.34 to 0.40 on the patch chart a day earlier. The camera settings differed between the two sessions, so part of that gap is the measurement.
+- **A picture still takes one normal full refresh**, 19 to 31 seconds.
+
+The tone curve in `show_image.py` uses these ramps. Applied at full strength it made drawn scenes look heavy in the photos, so the tool applies half of it by default; photographs looked right at full strength.
+
+One upload in about twenty got no answer from the board after the picture was sent. The cause is not known; sending again worked.
 
 ## Measuring again
 
