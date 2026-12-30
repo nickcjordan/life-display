@@ -18,6 +18,7 @@
 #include "util/Clock.h"
 #include "util/LocalTime.h"
 #include "util/RefreshPolicy.h"
+#include "tools/PanelCalibration.h"
 
 // HSPI for Waveshare ESP32 Driver Board
 SPIClass hspi(HSPI);
@@ -209,6 +210,11 @@ void setup() {
     Serial.println("Initializing display...");
     display.init(115200, true, 2, false);
     Serial.println("Display initialized");
+
+#ifdef PANEL_CALIBRATION
+    // The calibration build stops here and draws test charts on command.
+    PanelCalibration::run(display);
+#endif
 
     Serial.print("Display width: ");
     Serial.println(display.width());
