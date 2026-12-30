@@ -12,13 +12,27 @@
 
 namespace Api {
 
+// How many times one fetch asks the server before giving up, and how long it
+// waits between tries.
+const int MAX_ATTEMPTS = 3;
+const unsigned long RETRY_PAUSE_MS = 2000;
+
+// True for a failure that is worth asking again straight away: the request
+// never got an answer (HTTPClient reports those as negative codes, such as a
+// connection that could not be opened), or a gateway in front of the API
+// answered that it is briefly unavailable. Anything else is the server's real
+// answer and asking again would get the same one.
+inline bool worthRetrying(int httpCode) {
+    return httpCode < 0 || httpCode == 502 || httpCode == 503 || httpCode == 504;
+}
+
 // Connects to WiFi, requests API_BASE_URL + path with the API key, parses the
 // response into doc, and turns WiFi off again to save power. Every response
 // carries the server's time, which is used to set the device's clock.
 //
 // Returns false, with the reason on Serial, if WiFi does not connect, the
-// server does not answer 200, or the body is not valid JSON. doc holds no
-// usable data in that case.
+// server does not answer 200 within MAX_ATTEMPTS tries, or the body is not
+// valid JSON. doc holds no usable data in that case.
 inline bool fetchJson(const char* path, JsonDocument& doc) {
     WiFi.mode(WIFI_STA);
     WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
@@ -41,20 +55,35 @@ inline bool fetchJson(const char* path, JsonDocument& doc) {
     Serial.print("\nWiFi connected! IP: ");
     Serial.println(WiFi.localIP());
 
-    HTTPClient http;
     String url = String(API_BASE_URL) + path;
 
     Serial.print("Fetching from: ");
     Serial.println(url);
 
-    http.begin(url);
-    http.setTimeout(10000);
-    http.addHeader("x-api-key", API_KEY);
-    int httpCode = http.GET();
+    int httpCode = 0;
+    String payload;
+    for (int attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+        HTTPClient http;
+        http.begin(url);
+        http.setTimeout(10000);
+        http.addHeader("x-api-key", API_KEY);
+        httpCode = http.GET();
+        if (httpCode == HTTP_CODE_OK) payload = http.getString();
+        http.end();
+
+        if (!worthRetrying(httpCode) || attempt == MAX_ATTEMPTS) break;
+
+        Serial.print("HTTP error: ");
+        Serial.print(httpCode);
+        Serial.print(". Trying again, attempt ");
+        Serial.print(attempt + 1);
+        Serial.print(" of ");
+        Serial.println(MAX_ATTEMPTS);
+        delay(RETRY_PAUSE_MS);
+    }
 
     bool ok = false;
     if (httpCode == HTTP_CODE_OK) {
-        String payload = http.getString();
         DeserializationError error = deserializeJson(doc, payload);
         if (error) {
             Serial.print("JSON parsing failed: ");
@@ -72,7 +101,6 @@ inline bool fetchJson(const char* path, JsonDocument& doc) {
         Serial.println(httpCode);
     }
 
-    http.end();
     WiFi.disconnect();
     WiFi.mode(WIFI_OFF);
     Serial.println("WiFi disconnected");
