@@ -126,11 +126,28 @@ private:
         return names[(int)(phase * 8 + 0.5f) % 8];
     }
 
-    bool isNight(time_t at) const {
+    // How dark it is, from 0 by day to 1 at night, changing smoothly over the
+    // three hours around sunrise and sunset.
+    float darkness(time_t at) const {
+        const float half = 90 * 60;
+        float light = 0;
         for (int i = 0; i < dayCount; i++) {
-            if (at >= days[i].sunrise && at < days[i].sunset) return false;
+            float up = ((float)(at - days[i].sunrise) + half) / (2 * half);
+            float down = ((float)(days[i].sunset - at) + half) / (2 * half);
+            float here = up < down ? up : down;
+            if (here > light) light = here;
         }
-        return true;
+        if (light >= 1) return 0;
+        light = light * light * (3 - 2 * light);
+        return 1 - light;
+    }
+
+    // An even scatter of values from 0 to 1. A pixel is inked where its value
+    // is below the wanted shade, which gives greys without visible rows.
+    static float ditherThreshold(int16_t x, int16_t y) {
+        float n = 0.06711056f * x + 0.00583715f * y;
+        n = 52.9829189f * (n - floorf(n));
+        return n - floorf(n);
     }
 
     // ---- The top row
@@ -276,16 +293,9 @@ private:
     void drawHours(EpdDisplay& display) {
         if (hourCount < 2) return;
         const int16_t top = 170, curveTop = 236, curveBottom = 274;
-        const int16_t rainBase = 312, rainHeight = 30;
+        const int16_t rainBase = 312, rainHeight = 30, shadeBottom = 308;
         const int16_t gustLine = 331, hourLine = 352;
         const int16_t right = PLOT_LEFT + hourCount * HOUR_WIDTH;
-
-        // Night is shaded with sparse dots
-        for (int16_t x = PLOT_LEFT; x < right; x += 2) {
-            time_t at = hours[0].at + (time_t)((x - PLOT_LEFT - HOUR_WIDTH / 2) * (3600 / HOUR_WIDTH));
-            if (!isNight(at)) continue;
-            for (int16_t y = top + ((x / 2) % 2 ? 2 : 0); y < rainBase; y += 4) display.drawPixel(x, y, GxEPD_BLACK);
-        }
 
         int low = hours[0].temperature, high = low;
         for (int i = 1; i < hourCount; i++) {
@@ -295,6 +305,25 @@ private:
         // A nearly steady temperature is drawn nearly flat.
         const int span = high - low < 12 ? 12 : high - low;
         auto tempY = [&](int t) { return (int16_t)(curveBottom - (t - low) * (curveBottom - curveTop) / span); };
+
+        // Night is a soft shade under the temperature line. It comes in at
+        // dusk, goes at dawn, and fades out downwards, above the rain.
+        for (int16_t x = PLOT_LEFT; x < right; x++) {
+            float hour = (float)(x - hourX(0)) / HOUR_WIDTH;
+            float dark = darkness(hours[0].at + (time_t)(hour * 3600));
+            if (dark <= 0) continue;
+            int i = hour < 0 ? 0 : (int)hour;
+            if (i > hourCount - 2) i = hourCount - 2;
+            float along = hour - i;
+            if (along < 0) along = 0;
+            if (along > 1) along = 1;
+            float from = tempY(hours[i].temperature), to = tempY(hours[i + 1].temperature);
+            int16_t line = (int16_t)(from + (to - from) * along) + 3;
+            for (int16_t y = line; y < shadeBottom; y++) {
+                float shade = 0.42f * (shadeBottom - y) / (shadeBottom - line);
+                if (ditherThreshold(x, y) < shade * dark) display.drawPixel(x, y, GxEPD_BLACK);
+            }
+        }
 
         for (int i = 0; i + 1 < hourCount; i++) {
             for (int16_t d = -1; d <= 2; d++) {
@@ -327,7 +356,6 @@ private:
         // Every third hour is labelled; the first label is a full column in.
         for (int i = 1; i < hourCount; i += 3) {
             const int16_t x = hourX(i);
-            display.fillRect(x - 19, top, 38, 36, GxEPD_WHITE);
             WeatherIcons::drawIcon(display, hours[i].icon.c_str(), x - 18, top, 36);
 
             const int16_t y = tempY(hours[i].temperature);
