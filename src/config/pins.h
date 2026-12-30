@@ -17,9 +17,16 @@
 // Power control pin (may be needed for some boards)
 #define DISPLAY_PWR   -1  // Set to GPIO pin if your board needs explicit power control
 
-// Button inputs
-#define BUTTON_PIN    32  // Cycles through views
-#define BUTTON2_PIN   33  // Jump to news view
+// Button inputs, left to right along the top of the case as seen from the
+// front. Each button connects its pin to ground. What each one does is set
+// in the BUTTONS list in main.cpp.
+//
+// 32, 33 and 4 are pins that can also wake the ESP32 from deep sleep, which
+// battery power will need. 16 cannot.
+#define BUTTON_1_PIN  32
+#define BUTTON_2_PIN  33
+#define BUTTON_3_PIN  4
+#define BUTTON_4_PIN  16
 
 // Optional: Status LED
 #define LED_PIN       2

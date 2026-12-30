@@ -42,6 +42,12 @@ public:
         return true;
     }
 
+    // Moves to the view's next page, for a view with more than one. Returns
+    // true if the page changed; the caller then draws it.
+    virtual bool nextPage() {
+        return false;
+    }
+
     // Called by the main loop after every update(), with millis() and the
     // wall clock (0 if unknown), to keep track of how old the data is.
     void recordUpdate(unsigned long nowMs, time_t wallClock) {

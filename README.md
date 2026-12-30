@@ -12,13 +12,13 @@ The data comes from a small AWS backend in the companion repo, `life-display-api
 | Time | Greeting, time, date | `GET /time` |
 | News | Eight stories from chosen outlets, four per page, pages turn every five minutes | `GET /news` |
 
-Button 1 cycles through the views: home, weather, news, time. Button 2 jumps to news.
+Each view has its own button: home, weather, news, time, left to right. Pressing the button of the view already on screen turns the page on the news and refreshes the other views.
 
 ## Hardware
 
 - Waveshare e-Paper ESP32 Driver Board Rev 3 (ESP32-WROOM-32E)
 - 7.5" three-colour e-paper panel (driven as `GxEPD2_750c_Z08`)
-- Two push buttons on GPIO 32 and GPIO 33
+- Four push buttons on GPIO 32, 33, 4 and 16
 
 See [docs/WIRING.md](docs/WIRING.md) for the wiring and how to check it.
 
@@ -44,9 +44,10 @@ Every pull request and every push to `main` runs the unit tests, compiles the fi
 ## Layout
 
 ```
-src/main.cpp          setup, button handling, main loop
+src/main.cpp          setup, what each button does, main loop
 src/config/           pins, settings (quiet hours), secrets
 src/views/            one header per view, plus the view router
+src/input/            reading the buttons
 src/network/          fetching JSON from the API over WiFi
 src/util/             local time conversion, the device clock, the redraw rules, dithered shades
 src/tools/            calibration mode, only in the calibration build
