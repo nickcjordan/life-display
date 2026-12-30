@@ -10,9 +10,9 @@ The data comes from a small AWS backend in the companion repo, `life-display-api
 |------|-------|----------|
 | Weather | The current conditions with a wind dial, the sun's path and the moon; a 24-hour chart of temperature, chance of rain and gusts with the night shaded; seven days on one temperature scale; and a band for an official weather alert | `GET /weather` |
 | Time | Greeting, time, date | `GET /time` |
-| News | Eight stories from chosen outlets, four per page, pages turn every five minutes | `GET /news` |
+| News | Eight stories from chosen outlets on one screen, grouped by topic | `GET /news` |
 
-Each view has its own button: home, weather, news, time, left to right. Pressing the button of the view already on screen turns the page on the news and refreshes the other views.
+Each view has its own button: home, weather, news, time, left to right. Pressing the button of the view already on screen refreshes it.
 
 ## Hardware
 
@@ -64,10 +64,9 @@ docs/                 wiring, panel notes, the measured shade palette
 The view on screen fetches fresh data by itself: home and weather every 30 minutes, news every hour, the time view every 5 minutes. A full refresh of this panel takes about 20 seconds and flashes, so the screen is redrawn only when there is something new to show:
 
 - **Nothing changed:** if the fresh data is the same as what is on screen, the screen is left alone. Home and news can tell; weather and time always redraw. An unchanged screen is still redrawn after two hours.
-- **Quiet hours:** from 11 PM to 6 AM nothing is fetched or redrawn, and the news does not turn its pages. The buttons still work. Change the hours in `src/config/settings.h`; set both to the same hour to turn this off.
+- **Quiet hours:** from 11 PM to 6 AM nothing is fetched or redrawn. The buttons still work. Change the hours in `src/config/settings.h`; set both to the same hour to turn this off.
 - **Failed fetch:** a request that gets no answer, or a gateway error, is tried up to three times in a row. If it still fails, the screen keeps what it was showing and the device tries again 5 minutes later. Once the data is two refresh intervals old, the screen is redrawn once with a "No update since 2:01 PM" notice in a black box, which clears on the next good fetch.
 - **No data at all:** a view that has never managed to fetch says "Can't get data right now".
-- **News pages:** the news view turns its page every 5 minutes.
 
 The device has no clock chip and makes no time request. Every API response carries the server's time; `src/util/Clock.h` sets the clock from it and counts on from there.
 

@@ -50,7 +50,7 @@ GPIO 4  ──── button 3 ──── GND
 GPIO 16 ──── button 4 ──── GND
 ```
 
-Pressing the button of the view already on screen turns the page on the news, and on the other views fetches fresh data and redraws.
+Pressing the button of the view already on screen fetches fresh data and redraws.
 
 A button pressed while the screen is redrawing (about 20 seconds) is not lost: the firmware acts on it when the redraw finishes. If several were pressed, the last one wins. Pressing the same view's button again during its own redraw does nothing.
 

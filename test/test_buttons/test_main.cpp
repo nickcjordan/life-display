@@ -74,7 +74,7 @@ void test_a_button_for_another_view_switches_to_it() {
 }
 
 void test_the_button_for_the_view_on_screen_turns_the_page_or_refreshes() {
-    TEST_ASSERT_EQUAL_INT(ButtonLogic::TURN_PAGE_OR_REFRESH, ButtonLogic::actionFor(true, false));
+    TEST_ASSERT_EQUAL_INT(ButtonLogic::REFRESH, ButtonLogic::actionFor(true, false));
 }
 
 void test_pressing_again_during_a_redraw_does_nothing() {

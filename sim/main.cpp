@@ -70,17 +70,8 @@ int main(int argc, char** argv) {
     TimeView timeView;
     ok &= show(timeView, display, out + "/time.ppm");
 
-    // The news view has several pages. Keep turning the page until the
-    // screen comes back to the first one.
     NewsView news;
-    ok &= show(news, display, out + "/news-1.ppm");
-    const std::vector<uint8_t> firstPage = display.panel();
-    for (int page = 2; page <= 8; page++) {
-        news.nextPage();
-        news.render(display);
-        if (display.panel() == firstPage) break;
-        ok &= writePpm(display, out + "/news-" + std::to_string(page) + ".ppm");
-    }
+    ok &= show(news, display, out + "/news.ppm");
 
     // The same screens with the notice they carry when their data is out of
     // date. The text comes from the firmware's own formatting: last good

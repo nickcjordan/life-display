@@ -67,8 +67,7 @@ unsigned long idleSince = 0;
 
 // The buttons, left to right along the top of the case as seen from the
 // front: each one shows a view. Pressing the button of the view already on
-// screen turns its page if it has more than one (the news) and otherwise
-// fetches fresh data and redraws.
+// screen fetches fresh data and redraws.
 //
 // To change what a button does, change its line here. A button with no view
 // (nullptr) only does the second thing, for whichever view is on screen.
@@ -213,14 +212,9 @@ void handlePress(int index, unsigned long pressedAtMs) {
             updateAndRender();
             break;
 
-        case ButtonLogic::TURN_PAGE_OR_REFRESH:
-            if (currentView->nextPage()) {
-                Serial.println("next page ===");
-                drawCurrentView();
-            } else {
-                Serial.println("refreshing ===");
-                updateAndRender();
-            }
+        case ButtonLogic::REFRESH:
+            Serial.println("refreshing ===");
+            updateAndRender();
             break;
 
         case ButtonLogic::IGNORE:
@@ -330,18 +324,6 @@ void loop() {
             digitalWrite(LED_PIN, HIGH);
             updateAndRender(true);
             digitalWrite(LED_PIN, LOW);
-        }
-    }
-
-    // Check if current view is news and needs auto-cycling
-    View* currentView = router.getCurrentView();
-    if (currentView != nullptr && strcmp(currentView->getName(), "news") == 0) {
-        // Cast to NewsView to access checkAutoCycle method
-        NewsView* nView = static_cast<NewsView*>(currentView);
-        // No page turns during quiet hours: each one is a full refresh.
-        if (quietHoursRemainingMs() == 0 && nView->checkAutoCycle()) {
-            Serial.println("Auto-cycling to next news page...");
-            drawCurrentView();
         }
     }
 
