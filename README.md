@@ -62,7 +62,7 @@ The view on screen fetches fresh data by itself: home and weather every 30 minut
 
 - **Nothing changed:** if the fresh data is the same as what is on screen, the screen is left alone. Home and news can tell; weather and time always redraw. An unchanged screen is still redrawn after two hours.
 - **Quiet hours:** from 11 PM to 6 AM nothing is fetched or redrawn, and the news does not turn its pages. The buttons still work. Change the hours in `src/config/settings.h`; set both to the same hour to turn this off.
-- **Failed fetch:** the screen keeps what it was showing and the device tries again 5 minutes later. Once the data is two refresh intervals old, the screen is redrawn once with a "No update since 2:01 PM" notice in a black box, which clears on the next good fetch.
+- **Failed fetch:** a request that gets no answer, or a gateway error, is tried up to three times in a row. If it still fails, the screen keeps what it was showing and the device tries again 5 minutes later. Once the data is two refresh intervals old, the screen is redrawn once with a "No update since 2:01 PM" notice in a black box, which clears on the next good fetch.
 - **No data at all:** a view that has never managed to fetch says "Can't get data right now".
 - **News pages:** the news view turns its page every 5 minutes.
 
