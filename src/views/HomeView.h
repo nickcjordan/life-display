@@ -22,6 +22,7 @@ class HomeView : public View {
 private:
     static const int MAX_HOURS = 6;
     static const int MAX_HEADLINES = 3;
+    static const int MAX_HIGHLIGHTS = 2;
 
     struct Hour {
         String time;
@@ -57,6 +58,8 @@ private:
     int low;
     int rainChance;
     int windSpeed;
+    String highlights[MAX_HIGHLIGHTS];   // what matters today, most useful first
+    int highlightCount = 0;
     String alertText;   // an official weather alert, ready to draw; empty if none
 
     Hour hours[MAX_HOURS];
@@ -184,7 +187,7 @@ private:
         display.setTextColor(GxEPD_BLACK);
     }
 
-    // Under the picture: the date and today's wind and rain, white on black.
+    // Under the picture: the date and what matters today, white on black.
     void drawDateStrip(EpdDisplay& display) {
         display.fillRect(0, STRIP_TOP, 800, STRIP_BOTTOM - STRIP_TOP, GxEPD_BLACK);
         display.setTextColor(GxEPD_WHITE);
@@ -194,10 +197,32 @@ private:
         display.print((dayOfWeek + ", " + monthDay).c_str());
 
         if (hasWeather) {
-            String figures = String("Wind ") + windSpeed + " mph     Rain today " + rainChance + "%";
+            // An API that sends no highlights still gets two plain figures.
+            String shown[MAX_HIGHLIGHTS] = {String("Wind ") + windSpeed + " mph", String("Rain today ") + rainChance + "%"};
+            int count = MAX_HIGHLIGHTS;
+            if (highlightCount > 0) {
+                count = highlightCount;
+                for (int i = 0; i < count; i++) shown[i] = highlights[i];
+            }
+
+            // From the right edge, the most useful one nearest the date. The
+            // second is left out if both do not fit beside the date.
+            const int16_t gap = 14;
+            const int16_t room = 800 - 16 - display.getCursorX() - 20;
             display.setFont(&FreeSansBold9pt7b);
-            display.setCursor(800 - 16 - textWidth(display, figures), STRIP_TOP + 25);
-            display.print(figures.c_str());
+            int16_t width = textWidth(display, shown[0]);
+            if (count > 1) {
+                int16_t both = width + 2 * gap + textWidth(display, shown[1]);
+                if (both <= room) width = both;
+                else count = 1;
+            }
+            int16_t x = 800 - 16 - width;
+            for (int i = 0; i < count; i++) {
+                if (i > 0) display.drawFastVLine(x - gap, STRIP_TOP + 10, STRIP_BOTTOM - STRIP_TOP - 20, GxEPD_WHITE);
+                display.setCursor(x, STRIP_TOP + 25);
+                display.print(shown[i].c_str());
+                x += textWidth(display, shown[i]) + 2 * gap;
+            }
         }
         display.setTextColor(GxEPD_BLACK);
     }
@@ -383,6 +408,11 @@ public:
             low = weather["low"] | 0;
             rainChance = weather["rainChance"] | 0;
             windSpeed = weather["windSpeed"] | 0;
+            highlightCount = 0;
+            for (JsonVariantConst highlight : weather["highlights"].as<JsonArrayConst>()) {
+                if (highlightCount >= MAX_HIGHLIGHTS) break;
+                highlights[highlightCount++] = text(highlight);
+            }
 
             alertText = "";
             JsonObjectConst alert = weather["alert"];
