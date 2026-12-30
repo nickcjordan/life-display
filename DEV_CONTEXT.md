@@ -10,7 +10,8 @@ from the code. Companion backend repo: `life-display-api`.
   powered and flashed over USB-C. `image0 (7).jpeg` is a photo of the board.
 - The display is driven over HSPI, not the default VSPI. Pin mapping is in
   `src/config/pins.h` (CS 15, DC 27, RST 26, BUSY 25, MOSI 14, SCLK 13).
-- Two buttons: GPIO 32 cycles through views, GPIO 33 jumps to the news view.
+- Four buttons, one per view: GPIO 32 home, 33 weather, 4 news, 16 time
+  (two until 2026-12-30: GPIO 32 cycled through the views, 33 jumped to news).
 
 ## Files that are not in the repo
 

@@ -313,17 +313,18 @@ public:
         if (dataFetched) renderedSignature = dataSignature;
     }
 
-    // Cycle to next page of articles
-    void nextPage() {
+    // Cycle to next page of articles. Returns false if there is only one.
+    bool nextPage() override {
         int totalPages = (articleCount + articlesPerPage - 1) / articlesPerPage;
-        if (totalPages > 1) {
-            currentPage = (currentPage + 1) % totalPages;
-            lastPageChange = millis();
-            Serial.print("News: Switched to page ");
-            Serial.print(currentPage + 1);
-            Serial.print(" of ");
-            Serial.println(totalPages);
-        }
+        if (totalPages <= 1) return false;
+
+        currentPage = (currentPage + 1) % totalPages;
+        lastPageChange = millis();
+        Serial.print("News: Switched to page ");
+        Serial.print(currentPage + 1);
+        Serial.print(" of ");
+        Serial.println(totalPages);
+        return true;
     }
 
     // Reset to first page

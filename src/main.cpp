@@ -1,5 +1,6 @@
 // Life Display firmware: draws the current view on the e-paper panel,
-// refreshes it on a timer, and switches views on a button press.
+// refreshes it on a timer, and switches views on a button press. Each view
+// has its own button.
 //
 // A refresh of this panel flashes for about 20 seconds, so the screen is only
 // redrawn when there is something new to show, and not at all during the
@@ -15,6 +16,7 @@
 #include "views/NewsView.h"
 #include "config/pins.h"
 #include "config/settings.h"
+#include "input/ButtonPanel.h"
 #include "util/Clock.h"
 #include "util/LocalTime.h"
 #include "util/RefreshPolicy.h"
@@ -59,46 +61,36 @@ const unsigned long RETRY_INTERVAL_MS = 5UL * 60UL * 1000UL;
 const unsigned long QUIET_RECHECK_MS = 30UL * 60UL * 1000UL;
 // When the screen was last drawn.
 unsigned long lastRender = 0;
-volatile bool manualRefreshRequested = false;
-volatile bool newsButtonPressed = false;
-volatile unsigned long lastButtonPress = 0;
-volatile unsigned long lastButton2Press = 0;
+// When the main loop last finished fetching or drawing. A button pressed
+// before this was pressed while the screen was busy.
+unsigned long idleSince = 0;
 
-// Button interrupt handler with debouncing (cycles views)
-void IRAM_ATTR buttonISR() {
-    unsigned long now = millis();
-    // Debounce: ignore button presses within 500ms of last press
-    if (now - lastButtonPress > 500) {
-        manualRefreshRequested = true;
-        lastButtonPress = now;
-    }
-}
-
-// Button 2 interrupt handler (jump to news view)
-void IRAM_ATTR button2ISR() {
-    unsigned long now = millis();
-    // Debounce: ignore button presses within 500ms of last press
-    if (now - lastButton2Press > 500) {
-        newsButtonPressed = true;
-        lastButton2Press = now;
-    }
-}
-
-void cycleToNextView() {
-    Serial.println("=== Cycling to next view ===");
-    router.nextView();
-    View* currentView = router.getCurrentView();
-    if (currentView) {
-        Serial.print("Switched to view: ");
-        Serial.println(currentView->getName());
-    }
-}
+// The buttons, left to right along the top of the case as seen from the
+// front: each one shows a view. Pressing the button of the view already on
+// screen turns its page if it has more than one (the news) and otherwise
+// fetches fresh data and redraws.
+//
+// To change what a button does, change its line here. A button with no view
+// (nullptr) only does the second thing, for whichever view is on screen.
+struct ButtonRole {
+    uint8_t pin;
+    const char* viewName;
+};
+const ButtonRole BUTTONS[] = {
+    {BUTTON_1_PIN, "home"},
+    {BUTTON_2_PIN, "weather"},
+    {BUTTON_3_PIN, "news"},
+    {BUTTON_4_PIN, "time"},
+};
+const int BUTTON_COUNT = sizeof(BUTTONS) / sizeof(BUTTONS[0]);
+ButtonPanel buttonPanel;
 
 void drawCurrentView() {
     View* currentView = router.getCurrentView();
     if (currentView == nullptr) return;
     currentView->render(display);
     lastRender = millis();
+    idleSince = lastRender;
 }
 
 // Milliseconds until quiet hours end, or 0 if it is not a quiet hour. Also 0
@@ -136,7 +128,7 @@ String staleNoticeFor(View* view, unsigned long nowMs) {
 // new to show.
 //
 // automatic is true when the refresh timer fired and false for a button
-// press. A button press always redraws, because the view changed. An
+// press. A button press always redraws, because it was asked for. An
 // automatic refresh leaves the screen alone when the fetch failed (the next
 // attempt is then scheduled sooner) or brought nothing new, and redraws when
 // the content changed or the out-of-date notice appeared or cleared.
@@ -171,6 +163,71 @@ void updateAndRender(bool automatic = false) {
     }
     Serial.print(nextUpdateDelay / 60000UL);
     Serial.println(" minutes");
+    idleSince = millis();
+}
+
+// Sets up the button pins and prints what each one reads, as a wiring check.
+void setupButtons() {
+    uint8_t pins[BUTTON_COUNT];
+    for (int i = 0; i < BUTTON_COUNT; i++) pins[i] = BUTTONS[i].pin;
+    buttonPanel.begin(pins, BUTTON_COUNT);
+    delay(100);
+
+    for (int i = 0; i < BUTTON_COUNT; i++) {
+        Serial.print("Button ");
+        Serial.print(i + 1);
+        Serial.print(" (GPIO ");
+        Serial.print(BUTTONS[i].pin);
+        Serial.print(", ");
+        Serial.print(BUTTONS[i].viewName ? BUTTONS[i].viewName : "refresh");
+        Serial.print("): ");
+        if (digitalRead(BUTTONS[i].pin) == HIGH) {
+            Serial.println("HIGH - not pressed");
+        } else {
+            Serial.println("LOW - PRESSED! Check the wiring, or release the button.");
+        }
+    }
+}
+
+// Acts on a press of the button at this position in BUTTONS.
+void handlePress(int index, unsigned long pressedAtMs) {
+    const ButtonRole& button = BUTTONS[index];
+    View* currentView = router.getCurrentView();
+    if (currentView == nullptr) return;
+
+    Serial.print("=== Button ");
+    Serial.print(index + 1);
+    Serial.print(" pressed: ");
+
+    bool forViewOnScreen = button.viewName == nullptr || strcmp(currentView->getName(), button.viewName) == 0;
+    // Signed, so that this stays correct when millis() wraps around.
+    bool pressedWhileBusy = (long)(pressedAtMs - idleSince) < 0;
+
+    digitalWrite(LED_PIN, HIGH);
+    switch (ButtonLogic::actionFor(forViewOnScreen, pressedWhileBusy)) {
+        case ButtonLogic::SHOW_VIEW:
+            Serial.print("showing ");
+            Serial.print(button.viewName);
+            Serial.println(" ===");
+            router.setCurrentView(button.viewName);
+            updateAndRender();
+            break;
+
+        case ButtonLogic::TURN_PAGE_OR_REFRESH:
+            if (currentView->nextPage()) {
+                Serial.println("next page ===");
+                drawCurrentView();
+            } else {
+                Serial.println("refreshing ===");
+                updateAndRender();
+            }
+            break;
+
+        case ButtonLogic::IGNORE:
+            Serial.println("ignored, the screen was still drawing ===");
+            break;
+    }
+    digitalWrite(LED_PIN, LOW);
 }
 
 void setup() {
@@ -233,43 +290,9 @@ void setup() {
     pinMode(LED_PIN, OUTPUT);
     digitalWrite(LED_PIN, LOW);  // LED off initially
 
-    // Setup button 1 (cycle views)
-    Serial.println("Setting up button 1 interrupt...");
-    pinMode(BUTTON_PIN, INPUT_PULLUP);
+    setupButtons();
 
-    // Check initial button state
-    delay(100);
-    int initialState = digitalRead(BUTTON_PIN);
-    Serial.print("Button 1 pin initial state: ");
-    Serial.print(initialState);
-    Serial.println(initialState == HIGH ? " (HIGH - not pressed)" : " (LOW - PRESSED!)");
-
-    // Only attach interrupt if pin is actually HIGH (not pressed)
-    if (initialState == HIGH) {
-        attachInterrupt(digitalPinToInterrupt(BUTTON_PIN), buttonISR, FALLING);
-        Serial.println("Button 1 interrupt enabled");
-    } else {
-        Serial.println("WARNING: Button 1 pin is LOW - check wiring or release button!");
-    }
-
-    // Setup button 2 (news view)
-    Serial.println("Setting up button 2 interrupt...");
-    pinMode(BUTTON2_PIN, INPUT_PULLUP);
-
-    delay(100);
-    int initialState2 = digitalRead(BUTTON2_PIN);
-    Serial.print("Button 2 pin initial state: ");
-    Serial.print(initialState2);
-    Serial.println(initialState2 == HIGH ? " (HIGH - not pressed)" : " (LOW - PRESSED!)");
-
-    if (initialState2 == HIGH) {
-        attachInterrupt(digitalPinToInterrupt(BUTTON2_PIN), button2ISR, FALLING);
-        Serial.println("Button 2 interrupt enabled");
-    } else {
-        Serial.println("WARNING: Button 2 pin is LOW - check wiring or release button!");
-    }
-
-    // Set initial view to weather (will fetch data on first render)
+    // Start on the home view (it fetches its data on first render)
     Serial.println("\\n--- Setting Initial View ---");
     router.setCurrentView("home");
 
@@ -280,52 +303,15 @@ void setup() {
 
     Serial.println("\\n=== Setup complete! ===");
     Serial.println("Display is showing home view.");
-    Serial.println("Button 1 (GPIO 32): Cycle between views");
-    Serial.println("Button 2 (GPIO 33): Jump to news view");
 }
 
 void loop() {
-    // Check for manual refresh request (button 1 press - cycle views)
-    if (manualRefreshRequested) {
-        // Double-check button is actually pressed (not noise)
-        delay(50); // Brief delay for debounce
-        if (digitalRead(BUTTON_PIN) == LOW) {
-            manualRefreshRequested = false;
-
-            // Blink LED to confirm button press
-            digitalWrite(LED_PIN, HIGH);
-            Serial.println("=== BUTTON 1 PRESSED! Cycling to next view ===");
-
-            cycleToNextView();
-            updateAndRender();
-
-            digitalWrite(LED_PIN, LOW);
-            Serial.println("View switch complete. Press button again to cycle views.");
-        } else {
-            // False trigger (noise), ignore it
-            manualRefreshRequested = false;
-            Serial.println("False button 1 trigger detected (noise) - ignoring");
-        }
-    }
-
-    // Check for news button press (button 2 - jump to news view)
-    if (newsButtonPressed) {
-        delay(50); // Brief delay for debounce
-        if (digitalRead(BUTTON2_PIN) == LOW) {
-            newsButtonPressed = false;
-
-            digitalWrite(LED_PIN, HIGH);
-            Serial.println("=== BUTTON 2 PRESSED! Switching to news view ===");
-
-            router.setCurrentView("news");
-            updateAndRender();
-
-            digitalWrite(LED_PIN, LOW);
-            Serial.println("Now showing news view.");
-        } else {
-            newsButtonPressed = false;
-            Serial.println("False button 2 trigger detected (noise) - ignoring");
-        }
+    // A button press. If several were made while the screen was drawing,
+    // this is the last one.
+    unsigned long pressedAtMs = 0;
+    int pressed = buttonPanel.takePress(pressedAtMs);
+    if (pressed != ButtonPanel::NONE) {
+        handlePress(pressed, pressedAtMs);
     }
 
     // Automatic refresh. Unsigned subtraction keeps this correct when
