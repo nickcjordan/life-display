@@ -60,7 +60,11 @@
       "icon": "rain",
       "rainChance": 70
     },
-    "alert": null
+    "alert": null,
+    "highlights": [
+      "Feels like 106 at 4 PM",
+      "Gusts to 45 mph"
+    ]
   },
   "headlines": [
     {

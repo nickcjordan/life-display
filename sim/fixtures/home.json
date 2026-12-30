@@ -60,7 +60,10 @@
       "icon": "rain",
       "rainChance": 70
     },
-    "alert": null
+    "alert": null,
+    "highlights": [
+      "Sunset 5:28 PM"
+    ]
   },
   "headlines": [
     {

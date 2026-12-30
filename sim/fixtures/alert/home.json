@@ -63,7 +63,11 @@
     "alert": {
       "event": "Winter Storm Warning",
       "until": "until Wed 6:00 AM"
-    }
+    },
+    "highlights": [
+      "Freeze tonight, 28",
+      "Gusts to 35 mph"
+    ]
   },
   "headlines": [
     {
