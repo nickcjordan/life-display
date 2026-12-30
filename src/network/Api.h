@@ -35,6 +35,11 @@ const int MAX_JOINS = 3;
 inline bool connect() {
     for (int join = 1; join <= MAX_JOINS; join++) {
         WiFi.mode(WIFI_STA);
+        // Where several access points share the network's name, look at all
+        // of them and take the strongest. The default is the first one
+        // found, which may be too far away to work.
+        WiFi.setScanMethod(WIFI_ALL_CHANNEL_SCAN);
+        WiFi.setSortMethod(WIFI_CONNECT_AP_BY_SIGNAL);
         WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
 
         for (int waits = 0; WiFi.status() != WL_CONNECTED && waits < 20; waits++) {
