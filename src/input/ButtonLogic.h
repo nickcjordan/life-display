@@ -40,7 +40,7 @@ namespace ButtonLogic {
 
 enum PressAction {
     SHOW_VIEW,             // switch to the button's view
-    TURN_PAGE_OR_REFRESH,  // next page if the view has one, else fetch and redraw
+    REFRESH,               // fetch fresh data and redraw
     IGNORE,
 };
 
@@ -52,12 +52,11 @@ enum PressAction {
 //                     fetched or drawn
 //
 // A button for another view always switches to it, even when pressed during
-// a redraw. A button for the view on screen turns its page or refreshes it,
-// but not when pressed during a redraw: that is someone pressing again
+// a redraw. A button for the view on screen refreshes it, but not when pressed during a redraw: that is someone pressing again
 // because the panel is slow, and acting on it would flash the screen twice.
 inline PressAction actionFor(bool forViewOnScreen, bool pressedWhileBusy) {
     if (!forViewOnScreen) return SHOW_VIEW;
-    return pressedWhileBusy ? IGNORE : TURN_PAGE_OR_REFRESH;
+    return pressedWhileBusy ? IGNORE : REFRESH;
 }
 
 }  // namespace ButtonLogic
