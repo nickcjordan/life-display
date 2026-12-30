@@ -47,6 +47,11 @@ jobs:
       - name: Build
         run: pio run -e esp32dev
 
+      # The same firmware in calibration mode (tools/panel-calibration). It is
+      # only flashed by hand, so this build is what keeps it compiling.
+      - name: Build calibration firmware
+        run: pio run -e calibration
+
       # Draws every screen with the sample data in sim/fixtures. The images
       # are attached to the run as the "screens" artifact.
       - name: Render screens

@@ -39,7 +39,7 @@ If `pio` is not on your PATH, it is at `~\.platformio\penv\Scripts\pio.exe`.
 
 ## CI
 
-Every pull request and every push to `main` runs the unit tests, compiles the firmware and renders the screens in GitHub Actions (`.github/workflows/ci.yml`), using the template's placeholder secrets. `main` requires that build to pass. There is no automatic deploy: firmware reaches the device over USB.
+Every pull request and every push to `main` runs the unit tests, compiles the firmware (normal and calibration builds) and renders the screens in GitHub Actions (`.github/workflows/ci.yml`), using the template's placeholder secrets. `main` requires that build to pass. There is no automatic deploy: firmware reaches the device over USB.
 
 ## Layout
 
@@ -48,12 +48,14 @@ src/main.cpp          setup, button handling, main loop
 src/config/           pins, settings (quiet hours), secrets
 src/views/            one header per view, plus the view router
 src/network/          fetching JSON from the API over WiFi
-src/util/             local time conversion, the device clock, the redraw rules
+src/util/             local time conversion, the device clock, the redraw rules, dithered shades
+src/tools/            calibration mode, only in the calibration build
 src/icons/            weather and UI icon bitmaps (24, 36 and 64 px)
 test/                 host-side unit tests
 sim/                  screen simulator: draws the views to PNG files
 scripts/              gen-secrets.ps1
-docs/                 wiring
+tools/                panel calibration with a webcam
+docs/                 wiring, panel notes, the measured shade palette
 ```
 
 ## Refresh and time
@@ -106,4 +108,6 @@ These run on the computer, not the board, and need a C++ compiler on it. CI runs
 ## More
 
 - `DEV_CONTEXT.md`: history and non-obvious background
+- `docs/PANEL_NOTES.md`: what has been measured about the panel: refresh time, why partial redraws are not used, and the 153 dithered shades in `src/util/Shade.h`
+- `tools/panel-calibration/README.md`: how to measure the shades again with a webcam
 - `docs/ICON_GUIDE.md` and `docs/IMAGE2CPP_TROUBLESHOOTING.md`: older notes on converting icon images to bitmap arrays. The icons in use are in `src/icons`.
