@@ -14,6 +14,7 @@ sim/out/
 *.o
 *.elf
 *.bin
+!sim/fixtures/**/scene.bin
 
 # IDE files
 *.swp

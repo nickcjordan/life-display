@@ -1,5 +1,6 @@
 // Stand-in for the ESP32 HTTP client. A GET for ".../weather" returns the
-// contents of weather.json from the fixture folder, and so on.
+// contents of weather.json from the fixture folder, and so on. A path that
+// serves bytes, such as ".../weather/scene", returns scene.bin.
 #ifndef SIM_HTTPCLIENT_H
 #define SIM_HTTPCLIENT_H
 
@@ -24,6 +25,7 @@ public:
     void addHeader(const char*, const char*) {}
     int GET() {
         std::ifstream in(sim::fixtureDir + "/" + name_ + ".json", std::ios::binary);
+        if (!in) in.open(sim::fixtureDir + "/" + name_ + ".bin", std::ios::binary);
         if (!in) return 404;
         std::ostringstream body;
         body << in.rdbuf();
@@ -31,6 +33,9 @@ public:
         return HTTP_CODE_OK;
     }
     String getString() { return String(body_); }
+    int writeToStream(Stream* out) {
+        return (int)out->write((const uint8_t*)body_.data(), body_.size());
+    }
     void end() {}
 
 private:

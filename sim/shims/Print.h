@@ -73,4 +73,13 @@ private:
     }
 };
 
+// Stand-in for the Arduino core's Stream class.
+class Stream : public Print {
+public:
+    using Print::write;
+    virtual int available() = 0;
+    virtual int read() = 0;
+    virtual int peek() = 0;
+};
+
 #endif

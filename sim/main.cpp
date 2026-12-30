@@ -10,7 +10,9 @@
 // (<view>-stale.ppm), and no-data.ppm is what a screen shows when the device
 // could not fetch anything. If <fixture-dir>/alert exists, home and weather
 // are also drawn from it (<view>-alert.ppm): the same data with a weather
-// alert in force.
+// alert in force. In the same way weather-night.ppm comes from
+// <fixture-dir>/night, and weather-no-scene.ppm from <fixture-dir>/no-scene:
+// what the weather view shows when its picture could not be fetched.
 #include <Arduino.h>
 #include <GxEPD2_3C.h>
 #include <HTTPClient.h>
@@ -108,6 +110,16 @@ int main(int argc, char** argv) {
         if (!view->lastUpdateSucceeded()) continue;
         view->render(display);
         ok &= writePpm(display, out + "/" + view->getName() + "-alert.ppm");
+    }
+
+    // The weather view at night, and without its scene.
+    for (const char* variant : {"night", "no-scene"}) {
+        sim::fixtureDir = fixtures + "/" + variant;
+        WeatherView view;
+        view.update();
+        if (!view.lastUpdateSucceeded()) continue;
+        view.render(display);
+        ok &= writePpm(display, out + "/weather-" + variant + ".ppm");
     }
 
     // What a screen shows when the device has never managed to fetch data.
