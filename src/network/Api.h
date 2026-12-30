@@ -26,29 +26,34 @@ inline bool worthRetrying(int httpCode) {
     return httpCode < 0 || httpCode == 502 || httpCode == 503 || httpCode == 504;
 }
 
-// Connects to WiFi. Returns false, with WiFi off again, if that takes more
-// than 10 seconds.
+// How many times to try joining the WiFi network. A router now and then
+// ignores one attempt and accepts the next.
+const int MAX_JOINS = 3;
+
+// Connects to WiFi, giving each try 10 seconds. Returns false, with WiFi off
+// again, if none succeeds.
 inline bool connect() {
-    WiFi.mode(WIFI_STA);
-    WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+    for (int join = 1; join <= MAX_JOINS; join++) {
+        WiFi.mode(WIFI_STA);
+        WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
 
-    int retries = 0;
-    while (WiFi.status() != WL_CONNECTED && retries < 20) {
-        delay(500);
-        Serial.print(".");
-        retries++;
-    }
+        for (int waits = 0; WiFi.status() != WL_CONNECTED && waits < 20; waits++) {
+            delay(500);
+            Serial.print(".");
+        }
 
-    if (WiFi.status() != WL_CONNECTED) {
+        if (WiFi.status() == WL_CONNECTED) {
+            Serial.print("\nWiFi connected! IP: ");
+            Serial.println(WiFi.localIP());
+            return true;
+        }
+
         Serial.println("\nWiFi connection failed!");
         WiFi.disconnect();
         WiFi.mode(WIFI_OFF);
-        return false;
+        if (join < MAX_JOINS) delay(1000);
     }
-
-    Serial.print("\nWiFi connected! IP: ");
-    Serial.println(WiFi.localIP());
-    return true;
+    return false;
 }
 
 // Turns WiFi off to save power.

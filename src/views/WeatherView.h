@@ -1,681 +1,449 @@
-// Weather view with API integration
+// The weather view: everything known about the weather, mostly as charts.
+//
+//   top     the conditions now, then wind, sun, moon and a few figures
+//   middle  the next 24 hours: temperature, chance of rain, gusts
+//   bottom  the next seven days on one temperature scale
 #ifndef WEATHER_VIEW_H
 #define WEATHER_VIEW_H
 
 #include "View.h"
 #include "WeatherIcons.h"
-#include "WeatherIconsUI.h"
 #include <ArduinoJson.h>
+#include <math.h>
 #include "../network/Api.h"
 #include "../util/LocalTime.h"
 
-// Include smooth fonts for better typography
-#include <Fonts/FreeSansBold24pt7b.h>  // Large temperature
-#include <Fonts/FreeSans12pt7b.h>      // Condition text
-#include <Fonts/FreeSans9pt7b.h>       // Labels and small text
-#include <Fonts/FreeSansBold9pt7b.h>   // Day names
+#include <Fonts/FreeSans9pt7b.h>
+#include <Fonts/FreeSansBold9pt7b.h>
+#include <Fonts/FreeSansBold12pt7b.h>
+#include <Fonts/FreeSansBold18pt7b.h>
+#include <Fonts/FreeSansBold24pt7b.h>
 
 class WeatherView : public View {
 private:
-    // Current weather data
-    String location;
-    int temperature;
-    int feelsLike;
-    String condition;
-    String icon;
-    int humidity;
-    int windSpeed;
-    int windGust;
-    int windDirection;
-    float uvIndex;
-    String sunrise;
-    String sunset;
-    String currentTime;
-    String alertText;   // an official weather alert, ready to draw; empty if none
+    static const int MAX_HOURS = 24;
+    static const int MAX_DAYS = 8;      // today and the seven after it
 
-    // Hourly forecast (store next 12 hours for display)
-    struct HourlyForecast {
-        String time;
+    struct Hour {
+        time_t at;
         int temperature;
+        int rainChance;
+        int gust;
         String icon;
-        int precipitation;
     };
-    HourlyForecast hourly[12];
-    int hourlyCount;
 
-    // Daily forecast (store up to 8 days - today + 7 future days)
-    struct DailyForecast {
-        String date;
-        String dayOfWeek;
+    struct Day {
+        String name;
+        String icon;
         int high;
         int low;
-        String condition;
-        String icon;
-        int precipitation;
-        float moonPhase;  // 0 = new moon, 0.5 = full moon, 1 = new moon again
-    };
-    DailyForecast daily[8];
-    int dailyCount;
-
-    bool dataFetched;   // true once any fetch has succeeded; old data stays on screen after a failed refresh
-    bool lastFetchOk;   // result of the most recent fetch
-
-    // Helper function to convert wind direction degrees to compass direction
-    String getWindDirection(int degrees) {
-        const char* directions[] = {"N", "NE", "E", "SE", "S", "SW", "W", "NW"};
-        int index = ((degrees + 22) / 45) % 8;
-        return String(directions[index]);
-    }
-
-    // Formats a UTC ISO timestamp as local time.
-    // Input: "2026-01-19T13:28:38.000Z" -> Output: "7:28", or "7:28 AM" with includeAmPm
-    String formatTime(String utcTime, bool includeAmPm = false) {
-        struct tm local;
-        if (!LocalTime::fromIsoUtc(utcTime.c_str(), local)) return utcTime;
-
-        char timeStr[16];
-        LocalTime::formatClock(local, includeAmPm, timeStr, sizeof(timeStr));
-        return String(timeStr);
-    }
-
-    // Helper function to shorten time for graph x-axis
-    // Input: "1:00 AM" -> Output: "1 AM"
-    String shortenTime(String time) {
-        // Find the colon and extract just the hour
-        int colonIdx = time.indexOf(':');
-        if (colonIdx == -1) return time;
-
-        String hour = time.substring(0, colonIdx);
-        // Find AM/PM
-        int spaceIdx = time.lastIndexOf(' ');
-        if (spaceIdx == -1) return time;
-
-        String ampm = time.substring(spaceIdx + 1);
-        return hour + " " + ampm;
-    }
-
-    // Helper struct for moon phase info
-    struct MoonPhaseInfo {
-        const char* name;
-        const unsigned char* icon;
+        int rainChance;
+        time_t sunrise, sunset;
+        time_t moonrise, moonset;       // 0 on a day without one
     };
 
-    // Helper function to get moon phase name and icon
-    // moonPhase: 0 = new moon, 0.25 = first quarter, 0.5 = full moon, 0.75 = third quarter, 1 = new moon
-    // isWaxing: true if moon is getting fuller (today's phase < tomorrow's phase, or crossing from ~1 to ~0)
-    MoonPhaseInfo getMoonPhaseInfo(float moonPhase, bool isWaxing) {
-        MoonPhaseInfo info;
+    Hour hours[MAX_HOURS];
+    int hourCount = 0;
+    Day days[MAX_DAYS];
+    int dayCount = 0;
 
-        // Normalize phase to 0-1 range
-        if (moonPhase < 0) moonPhase = 0;
-        if (moonPhase > 1) moonPhase = 1;
+    time_t now = 0;                     // when the data was made
+    String madeAt;                      // the same, ready to draw: "2:45 PM"
+    int temperature = 0;
+    int feelsLike = 0;
+    String condition;
+    String icon;
+    int humidity = 0;
+    int dewPoint = 0;
+    int pressure = 0;                   // hPa
+    int windSpeed = 0;
+    int windGust = 0;
+    int windDirection = 0;              // degrees it blows from
+    float uvPeak = 0;                   // the day's highest
+    float moonPhase = 0;                // 0 new, 0.5 full, 1 new again
+    String alertText;                   // an official alert, ready to draw; empty if none
 
-        // Determine phase based on value
-        // New Moon: ~0 or ~1
-        if (moonPhase < 0.0625 || moonPhase >= 0.9375) {
-            info.name = "New Moon";
-            info.icon = ui_icon_moon_new;
-        }
-        // Waxing Crescent: 0.0625 - 0.1875
-        else if (moonPhase < 0.1875) {
-            info.name = "Waxing Crescent";
-            info.icon = ui_icon_moon_waxing_crescent;
-        }
-        // First Quarter: 0.1875 - 0.3125
-        else if (moonPhase < 0.3125) {
-            info.name = "First Quarter";
-            info.icon = ui_icon_moon_first_quarter;
-        }
-        // Waxing Gibbous: 0.3125 - 0.4375
-        else if (moonPhase < 0.4375) {
-            info.name = "Waxing Gibbous";
-            info.icon = ui_icon_moon_waxing_gibbous;
-        }
-        // Full Moon: 0.4375 - 0.5625
-        else if (moonPhase < 0.5625) {
-            info.name = "Full Moon";
-            info.icon = ui_icon_moon_full;
-        }
-        // Waning Gibbous: 0.5625 - 0.6875
-        else if (moonPhase < 0.6875) {
-            info.name = "Waning Gibbous";
-            info.icon = ui_icon_moon_waning_gibbous;
-        }
-        // Third Quarter: 0.6875 - 0.8125
-        else if (moonPhase < 0.8125) {
-            info.name = "Third Quarter";
-            info.icon = ui_icon_moon_third_quarter;
-        }
-        // Waning Crescent: 0.8125 - 0.9375
-        else {
-            info.name = "Waning Crescent";
-            info.icon = ui_icon_moon_waning_crescent;
-        }
+    bool dataFetched = false;           // a fetch has succeeded; old data stays up after a failed one
+    bool lastFetchOk = false;
 
-        return info;
-    }
+    // ---- Text helpers
 
-    static const char* uvLevelName(float uv) {
-        if (uv < 3) return "Low";
-        if (uv < 6) return "Moderate";
-        if (uv < 8) return "High";
-        if (uv < 11) return "Very High";
-        return "Extreme";
-    }
-
-    // The top of the screen: 5 equal-width columns.
-    // Column 1: Current Conditions (full height) - time, location, icon, condition
-    // Column 2: Temperature (full height) - thermometer, temp, feels like, high/low
-    // Column 3: Top = Sunrise/Sunset, Bottom = UV Index
-    // Column 4: Top = Humidity, Bottom = Rain Chance
-    // Column 5: Top = Wind, Bottom = Moon Phase
-    void drawTileHeader(EpdDisplay& display) {
+    void drawTextCentered(EpdDisplay& display, const String& text, int16_t centerX, int16_t baseline) {
         int16_t x1, y1;
         uint16_t w, h;
-        char detailsStr[64];
+        display.getTextBounds(text.c_str(), 0, 0, &x1, &y1, &w, &h);
+        display.setCursor(centerX - w / 2 - x1, baseline);
+        display.print(text.c_str());
+    }
 
-        // Layout constants
-        int16_t cornerRadius = 8;
-        int16_t boxSpacing = 6;
-        int16_t margin = 8;
+    void drawTextRight(EpdDisplay& display, const String& text, int16_t right, int16_t baseline) {
+        int16_t x1, y1;
+        uint16_t w, h;
+        display.getTextBounds(text.c_str(), 0, 0, &x1, &y1, &w, &h);
+        display.setCursor(right - w - x1, baseline);
+        display.print(text.c_str());
+    }
 
-        // === TOP SECTION: 5 equal-width columns ===
-        int16_t topY = margin;
-        int16_t topHeight = 160;  // Full height for columns 1-2, split for columns 3-5
-        int16_t totalWidth = 800 - (2 * margin);
-        int16_t colWidth = (totalWidth - (4 * boxSpacing)) / 5;  // ~154px each
+    void drawTextLeft(EpdDisplay& display, const String& text, int16_t left, int16_t baseline) {
+        display.setCursor(left, baseline);
+        display.print(text.c_str());
+    }
 
-        // For columns 3-5: each has 2 rows
-        int16_t smallBoxHeight = (topHeight - boxSpacing) / 2;  // ~77px each
+    static String clock(time_t at, bool amPm) {
+        struct tm local;
+        char text[16];
+        localtime_r(&at, &local);
+        LocalTime::formatClock(local, amPm, text, sizeof(text));
+        return String(text);
+    }
 
-        // === COLUMN 1: Current Conditions (full height, no border) ===
-        int16_t col1X = margin;
+    // "4 PM"
+    static String hourName(int hour) {
+        int twelve = hour % 12;
+        return String(twelve == 0 ? 12 : twelve) + (hour < 12 ? " AM" : " PM");
+    }
+
+    static int localHour(time_t at) {
+        struct tm local;
+        localtime_r(&at, &local);
+        return local.tm_hour;
+    }
+
+    static String compassPoint(int degrees) {
+        static const char* const points[] = {"N", "NE", "E", "SE", "S", "SW", "W", "NW"};
+        return String(points[((degrees + 22) / 45) % 8]);
+    }
+
+    static const char* uvLevel(float uv) {
+        if (uv < 2.5f) return " low";
+        if (uv < 5.5f) return "";
+        return " high";
+    }
+
+    static const char* moonName(float phase) {
+        static const char* const names[] = {"New moon", "Waxing crescent", "First quarter", "Waxing gibbous",
+                                            "Full moon", "Waning gibbous", "Third quarter", "Waning crescent"};
+        return names[(int)(phase * 8 + 0.5f) % 8];
+    }
+
+    bool isNight(time_t at) const {
+        for (int i = 0; i < dayCount; i++) {
+            if (at >= days[i].sunrise && at < days[i].sunset) return false;
+        }
+        return true;
+    }
+
+    // ---- The top row
+
+    void drawNow(EpdDisplay& display) {
+        display.setFont(&FreeSansBold24pt7b);
+        display.setTextSize(2);
+        drawTemperature(display, temperature, 92, 78, 9, 3, GxEPD_BLACK);
+        display.setTextSize(1);
+        WeatherIcons::drawIcon(display, icon.c_str(), 180, 12, 64);
+
+        display.setFont(&FreeSansBold12pt7b);
+        String words = condition;
+        if (words.length() > 0) words = String((char)toupper(words.charAt(0))) + words.substring(1);
+        if (textWidth(display, words) > 236) display.setFont(&FreeSansBold9pt7b);
+        drawTextLeft(display, fitText(display, words, 248), 16, 107);
+
+        display.setFont(&FreeSans9pt7b);
+        String range = String("Feels ") + feelsLike;
+        if (dayCount > 0) range = range + "   Low " + days[0].low + "  High " + days[0].high;
+        drawTextLeft(display, range, 16, 132);
+    }
+
+    // A dial with the speed inside and a pointer on the rim where the wind
+    // comes from.
+    void drawWind(EpdDisplay& display, int16_t cx) {
+        const int16_t cy = 50, r = 37;
+        display.drawCircle(cx, cy, r, GxEPD_BLACK);
+        display.drawCircle(cx, cy, r - 1, GxEPD_BLACK);
+        for (int i = 0; i < 8; i++) {
+            float a = i * PI / 4;
+            int16_t inner = i % 2 ? r - 4 : r - 7;
+            display.drawLine(cx + lroundf(sinf(a) * inner), cy - lroundf(cosf(a) * inner),
+                             cx + lroundf(sinf(a) * r), cy - lroundf(cosf(a) * r), GxEPD_BLACK);
+        }
+
+        if (windSpeed > 0) {
+            float a = windDirection * PI / 180;
+            float dx = sinf(a), dy = -cosf(a);
+            int16_t tipX = cx + lroundf(dx * (r - 13)), tipY = cy + lroundf(dy * (r - 13));
+            int16_t backX = cx + lroundf(dx * (r + 7)), backY = cy + lroundf(dy * (r + 7));
+            int16_t sideX = lroundf(-dy * 9), sideY = lroundf(dx * 9);
+            display.fillTriangle(tipX, tipY, backX + sideX, backY + sideY, backX - sideX, backY - sideY, GxEPD_RED);
+        }
+
+        display.setFont(&FreeSansBold12pt7b);
+        drawTextCentered(display, String(windSpeed), cx, cy + 9);
+        display.setFont(&FreeSans9pt7b);
+        drawTextCentered(display, windSpeed > 0 ? String("mph from ") + compassPoint(windDirection) : String("Calm"), cx, 110);
+        if (windGust > windSpeed) drawTextCentered(display, String("Gusts ") + windGust, cx, 132);
+    }
+
+    // The sun's path from sunrise to sunset, with the sun where it is now.
+    void drawSun(EpdDisplay& display, int16_t cx) {
+        if (dayCount == 0) return;
+        const int16_t horizon = 84, rx = 48, ry = 62;
+        const Day& today = days[0];
+        for (int i = 0; i <= 48; i++) {
+            float a = PI * i / 48;
+            display.fillRect(cx - lroundf(cosf(a) * rx), horizon - lroundf(sinf(a) * ry), 2, 2, GxEPD_BLACK);
+        }
+        display.fillRect(cx - rx - 8, horizon, 2 * rx + 17, 2, GxEPD_BLACK);
+
+        if (now >= today.sunrise && now < today.sunset) {
+            float a = PI * (float)(now - today.sunrise) / (float)(today.sunset - today.sunrise);
+            int16_t x = cx - lroundf(cosf(a) * rx), y = horizon - lroundf(sinf(a) * ry);
+            display.fillCircle(x, y, 12, GxEPD_WHITE);
+            display.fillCircle(x, y, 9, GxEPD_RED);
+        }
+
+        display.setFont(&FreeSans9pt7b);
+        drawTextCentered(display, clock(today.sunrise, false), cx - 32, 110);
+        drawTextCentered(display, clock(today.sunset, false), cx + 32, 110);
+        int minutes = (today.sunset - today.sunrise) / 60;
+        drawTextCentered(display, String(minutes / 60) + " h " + (minutes % 60) + " min", cx, 132);
+        display.setFont(&FreeSansBold9pt7b);
+        drawTextCentered(display, "Sun", cx, 72);
+    }
+
+    // The moon as it looks tonight, and when it next rises or sets.
+    void drawMoon(EpdDisplay& display, int16_t cx) {
+        const int16_t cy = 50, r = 34;
+        const float terminator = cosf(2 * PI * moonPhase);
+        for (int16_t y = -r; y <= r; y++) {
+            float half = sqrtf((float)(r * r - y * y));
+            // The dark side is on the left while the moon grows, then on the right.
+            int16_t left = lroundf(moonPhase < 0.5f ? -half : -half * terminator);
+            int16_t right = lroundf(moonPhase < 0.5f ? half * terminator : half);
+            if (right > left) display.drawFastHLine(cx + left, cy + y, right - left, GxEPD_BLACK);
+        }
+        display.drawCircle(cx, cy, r, GxEPD_BLACK);
+        display.drawCircle(cx, cy, r + 1, GxEPD_BLACK);
+
+        display.setFont(&FreeSans9pt7b);
+        drawTextCentered(display, moonName(moonPhase), cx, 110);
+
+        time_t next = 0;
+        bool rises = false;
+        for (int i = 0; i < dayCount; i++) {
+            if (days[i].moonrise > now && (next == 0 || days[i].moonrise < next)) { next = days[i].moonrise; rises = true; }
+            if (days[i].moonset > now && (next == 0 || days[i].moonset < next)) { next = days[i].moonset; rises = false; }
+        }
+        if (next != 0) drawTextCentered(display, String(rises ? "Up " : "Sets ") + clock(next, true), cx, 132);
+    }
+
+    void drawFigure(EpdDisplay& display, const char* label, const String& value, int16_t baseline) {
+        display.setFont(&FreeSans9pt7b);
+        drawTextLeft(display, label, 652, baseline);
+        display.setFont(&FreeSansBold9pt7b);
+        drawTextRight(display, value, 786, baseline);
+    }
+
+    void drawFigures(EpdDisplay& display) {
+        char inches[8];
+        snprintf(inches, sizeof(inches), "%.2f", pressure * 0.02953f);
+        drawFigure(display, "Humidity", String(humidity) + "%", 26);
+        drawFigure(display, "Dew point", String(dewPoint), 49);
+        drawFigure(display, "UV peak", String((int)lroundf(uvPeak)) + uvLevel(uvPeak), 72);
+        drawFigure(display, "Pressure", inches, 95);
 
         if (staleNotice.length() > 0) {
-            // The data is out of date: a notice saying since when takes
-            // the place of the two lines below.
-            drawNotice(display, staleNotice, col1X + colWidth / 2, topY + 4, colWidth, NOTICE_CENTER);
-            display.setFont(&FreeSans9pt7b);
+            drawNotice(display, staleNotice, 788, 104, 150, NOTICE_RIGHT);
         } else {
-            // When the data on screen was measured, so its age is visible
             display.setFont(&FreeSans9pt7b);
-            display.setTextColor(GxEPD_BLACK);
-            String asOf = String("As of ") + currentTime;
-            display.getTextBounds(asOf.c_str(), 0, 0, &x1, &y1, &w, &h);
-            display.setCursor(col1X + (colWidth - w) / 2, topY + 20);
-            display.print(asOf.c_str());
+            drawTextRight(display, String("As of ") + madeAt, 786, 132);
+        }
+    }
 
-            // Location below it
-            String shortLocation = fitText(display, location, colWidth - 4);
-            display.getTextBounds(shortLocation.c_str(), 0, 0, &x1, &y1, &w, &h);
-            display.setCursor(col1X + (colWidth - w) / 2, topY + 41);
-            display.print(shortLocation.c_str());
+    // ---- The next 24 hours
+
+    static const int16_t PLOT_LEFT = 62;
+    static const int16_t HOUR_WIDTH = 30;
+
+    int16_t hourX(int i) const { return PLOT_LEFT + i * HOUR_WIDTH + HOUR_WIDTH / 2; }
+
+    // Text on a white patch, so the night shading does not run through it.
+    void drawPatchText(EpdDisplay& display, const String& text, int16_t centerX, int16_t baseline) {
+        int16_t w = textWidth(display, text);
+        display.fillRect(centerX - w / 2 - 3, baseline - 15, w + 6, 18, GxEPD_WHITE);
+        drawTextCentered(display, text, centerX, baseline);
+    }
+
+    void drawHours(EpdDisplay& display) {
+        if (hourCount < 2) return;
+        const int16_t top = 170, curveTop = 236, curveBottom = 274;
+        const int16_t rainBase = 312, rainHeight = 30;
+        const int16_t gustLine = 331, hourLine = 352;
+        const int16_t right = PLOT_LEFT + hourCount * HOUR_WIDTH;
+
+        // Night is shaded with sparse dots
+        for (int16_t x = PLOT_LEFT; x < right; x += 2) {
+            time_t at = hours[0].at + (time_t)((x - PLOT_LEFT - HOUR_WIDTH / 2) * (3600 / HOUR_WIDTH));
+            if (!isNight(at)) continue;
+            for (int16_t y = top + ((x / 2) % 2 ? 2 : 0); y < rainBase; y += 4) display.drawPixel(x, y, GxEPD_BLACK);
         }
 
-        // Weather icon (centered, 64x64)
-        int16_t iconX = col1X + (colWidth - 64) / 2;
-        WeatherIcons::drawIcon(display, icon.c_str(), iconX, topY + 48, 64);
-
-        // Condition text below icon
-        display.setFont(&FreeSans9pt7b);
-        display.setTextColor(GxEPD_BLACK);
-        String shortCondition = fitText(display, condition, colWidth - 4);
-        display.getTextBounds(shortCondition.c_str(), 0, 0, &x1, &y1, &w, &h);
-        display.setCursor(col1X + (colWidth - w) / 2, topY + 145);
-        display.print(shortCondition.c_str());
-
-        // === COLUMN 2: Temperature (full height, no border) ===
-        int16_t col2X = col1X + colWidth + boxSpacing;
-
-        // Draw thermometer icon (36x36)
-        display.drawBitmap(col2X + (colWidth - 36) / 2, topY + 10, ui_icon_thermometer, UI_ICON_WIDTH, UI_ICON_HEIGHT, GxEPD_WHITE, GxEPD_BLACK);
-
-        // Large temperature
-        display.setFont(&FreeSansBold24pt7b);
-        display.setTextColor(GxEPD_BLACK);
-        drawTemperature(display, temperature, col2X + colWidth / 2, topY + 90, 6, 2, GxEPD_BLACK);
-
-        // Feels like below
-        display.setFont(&FreeSans9pt7b);
-        display.setTextColor(GxEPD_BLACK);
-        snprintf(detailsStr, sizeof(detailsStr), "Feels like %d", feelsLike);
-        display.getTextBounds(detailsStr, 0, 0, &x1, &y1, &w, &h);
-        display.setCursor(col2X + (colWidth - w) / 2, topY + 120);
-        display.print(detailsStr);
-
-        // Today's low and high below that
-        if (dailyCount > 0) {
-            snprintf(detailsStr, sizeof(detailsStr), "Low %d  High %d", daily[0].low, daily[0].high);
-            display.getTextBounds(detailsStr, 0, 0, &x1, &y1, &w, &h);
-            display.setCursor(col2X + (colWidth - w) / 2, topY + 145);
-            display.print(detailsStr);
+        int low = hours[0].temperature, high = low;
+        for (int i = 1; i < hourCount; i++) {
+            if (hours[i].temperature < low) low = hours[i].temperature;
+            if (hours[i].temperature > high) high = hours[i].temperature;
         }
+        // A nearly steady temperature is drawn nearly flat.
+        const int span = high - low < 12 ? 12 : high - low;
+        auto tempY = [&](int t) { return (int16_t)(curveBottom - (t - low) * (curveBottom - curveTop) / span); };
 
-        // === COLUMN 3: Top = Sunrise/Sunset, Bottom = UV Index ===
-        int16_t col3X = col2X + colWidth + boxSpacing;
-
-        // Top box: Sunrise/Sunset - icons side by side with times centered below each
-        display.drawRoundRect(col3X, topY, colWidth, smallBoxHeight, cornerRadius, GxEPD_RED);
-
-        // Sunrise icon on left side (centered in left half)
-        int16_t leftHalfCenterX = col3X + colWidth / 4;
-        int16_t rightHalfCenterX = col3X + (3 * colWidth) / 4;
-        int16_t sunIconY = topY + 8;
-
-        display.drawBitmap(leftHalfCenterX - UI_ICON_WIDTH / 2, sunIconY, ui_icon_sunrise, UI_ICON_WIDTH, UI_ICON_HEIGHT, GxEPD_WHITE, GxEPD_BLACK);
-
-        // Sunrise time centered below sunrise icon (larger font, no AM/PM)
-        display.setFont(&FreeSans9pt7b);
-        display.setTextColor(GxEPD_BLACK);
-        String sunriseFormatted = formatTime(sunrise, false);
-        display.getTextBounds(sunriseFormatted.c_str(), 0, 0, &x1, &y1, &w, &h);
-        display.setCursor(leftHalfCenterX - w / 2, sunIconY + UI_ICON_HEIGHT + 18);
-        display.print(sunriseFormatted.c_str());
-
-        // Sunset icon on right side (centered in right half)
-        display.drawBitmap(rightHalfCenterX - UI_ICON_WIDTH / 2, sunIconY, ui_icon_sunset, UI_ICON_WIDTH, UI_ICON_HEIGHT, GxEPD_WHITE, GxEPD_BLACK);
-
-        // Sunset time centered below sunset icon (larger font, no AM/PM)
-        String sunsetFormatted = formatTime(sunset, false);
-        display.getTextBounds(sunsetFormatted.c_str(), 0, 0, &x1, &y1, &w, &h);
-        display.setCursor(rightHalfCenterX - w / 2, sunIconY + UI_ICON_HEIGHT + 18);
-        display.print(sunsetFormatted.c_str());
-
-        // Bottom box: UV Index - icon on left, value centered on right
-        int16_t col3BottomY = topY + smallBoxHeight + boxSpacing;
-        display.drawRoundRect(col3X, col3BottomY, colWidth, smallBoxHeight, cornerRadius, GxEPD_RED);
-
-        // UV Sun icon (left side, vertically centered)
-        int16_t uvIconX = col3X + 12;
-        display.drawBitmap(uvIconX, col3BottomY + (smallBoxHeight - 36) / 2, ui_icon_sun, UI_ICON_WIDTH, UI_ICON_HEIGHT, GxEPD_WHITE, GxEPD_BLACK);
-
-        // UV Index value and level (right side, centered in remaining space)
-        const char* uvLevel = uvLevelName(uvIndex);
-
-        int16_t textAreaX = uvIconX + UI_ICON_WIDTH + 4;
-        int16_t textAreaWidth = col3X + colWidth - textAreaX - 8;
-        int16_t textCenterX = textAreaX + textAreaWidth / 2;
-
-        display.setFont(&FreeSans12pt7b);
-        display.setTextColor(GxEPD_BLACK);
-        snprintf(detailsStr, sizeof(detailsStr), "UV %.0f", uvIndex);
-        display.getTextBounds(detailsStr, 0, 0, &x1, &y1, &w, &h);
-        display.setCursor(textCenterX - w / 2, col3BottomY + 32);
-        display.print(detailsStr);
-
-        display.setFont(&FreeSans9pt7b);
-        display.getTextBounds(uvLevel, 0, 0, &x1, &y1, &w, &h);
-        display.setCursor(textCenterX - w / 2, col3BottomY + 55);
-        display.print(uvLevel);
-
-        // === COLUMN 4: Top = Humidity, Bottom = Rain Chance ===
-        int16_t col4X = col3X + colWidth + boxSpacing;
-
-        // Top box: Humidity - icon on left, value centered on right
-        display.drawRoundRect(col4X, topY, colWidth, smallBoxHeight, cornerRadius, GxEPD_RED);
-
-        // Humidity icon (left side, vertically centered)
-        int16_t humIconX = col4X + 12;
-        display.drawBitmap(humIconX, topY + (smallBoxHeight - 36) / 2, ui_icon_humidity, UI_ICON_WIDTH, UI_ICON_HEIGHT, GxEPD_WHITE, GxEPD_BLACK);
-
-        // Humidity value (right side, centered in remaining space)
-        int16_t humTextAreaX = humIconX + UI_ICON_WIDTH + 4;
-        int16_t humTextAreaWidth = col4X + colWidth - humTextAreaX - 8;
-        int16_t humTextCenterX = humTextAreaX + humTextAreaWidth / 2;
-
-        display.setFont(&FreeSans12pt7b);
-        display.setTextColor(GxEPD_BLACK);
-        snprintf(detailsStr, sizeof(detailsStr), "%d%%", humidity);
-        display.getTextBounds(detailsStr, 0, 0, &x1, &y1, &w, &h);
-        display.setCursor(humTextCenterX - w / 2, topY + 32);
-        display.print(detailsStr);
-
-        display.setFont(&FreeSans9pt7b);
-        display.getTextBounds("Humidity", 0, 0, &x1, &y1, &w, &h);
-        display.setCursor(humTextCenterX - w / 2, topY + 55);
-        display.print("Humidity");
-
-        // Bottom box: Rain Chance - icon on left, value centered on right
-        int16_t col4BottomY = topY + smallBoxHeight + boxSpacing;
-        display.drawRoundRect(col4X, col4BottomY, colWidth, smallBoxHeight, cornerRadius, GxEPD_RED);
-
-        // Raindrop icon (left side, vertically centered)
-        int16_t rainIconX = col4X + 12;
-        display.drawBitmap(rainIconX, col4BottomY + (smallBoxHeight - 36) / 2, ui_icon_raindrop, UI_ICON_WIDTH, UI_ICON_HEIGHT, GxEPD_WHITE, GxEPD_BLACK);
-
-        // Rain chance value (right side, centered in remaining space)
-        int16_t rainTextAreaX = rainIconX + UI_ICON_WIDTH + 4;
-        int16_t rainTextAreaWidth = col4X + colWidth - rainTextAreaX - 8;
-        int16_t rainTextCenterX = rainTextAreaX + rainTextAreaWidth / 2;
-
-        display.setFont(&FreeSans12pt7b);
-        display.setTextColor(GxEPD_BLACK);
-        int rainChance = (hourlyCount > 0) ? hourly[0].precipitation : 0;
-        snprintf(detailsStr, sizeof(detailsStr), "%d%%", rainChance);
-        display.getTextBounds(detailsStr, 0, 0, &x1, &y1, &w, &h);
-        display.setCursor(rainTextCenterX - w / 2, col4BottomY + 32);
-        display.print(detailsStr);
-
-        display.setFont(&FreeSans9pt7b);
-        display.getTextBounds("Rain", 0, 0, &x1, &y1, &w, &h);
-        display.setCursor(rainTextCenterX - w / 2, col4BottomY + 55);
-        display.print("Rain");
-
-        // === COLUMN 5: Top = Wind, Bottom = Moon Phase ===
-        int16_t col5X = col4X + colWidth + boxSpacing;
-
-        // Top box: Wind - icon on left, value centered on right
-        display.drawRoundRect(col5X, topY, colWidth, smallBoxHeight, cornerRadius, GxEPD_RED);
-
-        // Wind icon (left side, vertically centered)
-        int16_t windIconX = col5X + 12;
-        display.drawBitmap(windIconX, topY + (smallBoxHeight - 36) / 2, ui_icon_wind, UI_ICON_WIDTH, UI_ICON_HEIGHT, GxEPD_WHITE, GxEPD_BLACK);
-
-        // Wind value (right side, centered in remaining space)
-        int16_t windTextAreaX = windIconX + UI_ICON_WIDTH + 4;
-        int16_t windTextAreaWidth = col5X + colWidth - windTextAreaX - 8;
-        int16_t windTextCenterX = windTextAreaX + windTextAreaWidth / 2;
-
-        display.setFont(&FreeSans12pt7b);
-        display.setTextColor(GxEPD_BLACK);
-        String windDir = getWindDirection(windDirection);
-        snprintf(detailsStr, sizeof(detailsStr), "%d", windSpeed);
-        display.getTextBounds(detailsStr, 0, 0, &x1, &y1, &w, &h);
-        display.setCursor(windTextCenterX - w / 2, topY + 28);
-        display.print(detailsStr);
-
-        display.setFont(&FreeSans9pt7b);
-        snprintf(detailsStr, sizeof(detailsStr), "%s mph", windDir.c_str());
-        display.getTextBounds(detailsStr, 0, 0, &x1, &y1, &w, &h);
-        display.setCursor(windTextCenterX - w / 2, topY + 48);
-        display.print(detailsStr);
-
-        if (windGust > windSpeed) {
-            snprintf(detailsStr, sizeof(detailsStr), "Gust %d", windGust);
-            display.getTextBounds(detailsStr, 0, 0, &x1, &y1, &w, &h);
-            display.setCursor(windTextCenterX - w / 2, topY + 68);
-            display.print(detailsStr);
-        }
-
-        // Bottom box: Moon Phase - icon on left, text centered on right
-        int16_t col5BottomY = topY + smallBoxHeight + boxSpacing;
-        display.drawRoundRect(col5X, col5BottomY, colWidth, smallBoxHeight, cornerRadius, GxEPD_RED);
-
-        // Get moon phase info from today's data (daily[0])
-        MoonPhaseInfo moonInfo;
-        if (dailyCount >= 2) {
-            // Determine if waxing by comparing today to tomorrow
-            bool isWaxing;
-            float todayPhase = daily[0].moonPhase;
-            float tomorrowPhase = daily[1].moonPhase;
-            if (todayPhase > 0.9 && tomorrowPhase < 0.1) {
-                isWaxing = true;  // Crossing from end to start of cycle
-            } else if (todayPhase < 0.1 && tomorrowPhase > 0.9) {
-                isWaxing = false;
-            } else {
-                isWaxing = tomorrowPhase > todayPhase;
+        for (int i = 0; i + 1 < hourCount; i++) {
+            for (int16_t d = -1; d <= 2; d++) {
+                display.drawLine(hourX(i), tempY(hours[i].temperature) + d,
+                                 hourX(i + 1), tempY(hours[i + 1].temperature) + d, GxEPD_RED);
             }
-            moonInfo = getMoonPhaseInfo(todayPhase, isWaxing);
-        } else if (dailyCount >= 1) {
-            moonInfo = getMoonPhaseInfo(daily[0].moonPhase, daily[0].moonPhase < 0.5);
-        } else {
-            moonInfo.name = "Unknown";
-            moonInfo.icon = ui_icon_moon_first_quarter;
         }
 
-        // Draw moon icon (left side, vertically centered)
-        int16_t moonIconX = col5X + 12;
-        display.drawBitmap(moonIconX, col5BottomY + (smallBoxHeight - 36) / 2, moonInfo.icon, UI_ICON_WIDTH, UI_ICON_HEIGHT, GxEPD_WHITE, GxEPD_BLACK);
+        // Rain: a bar for each hour, as tall as the chance of it
+        display.drawFastHLine(PLOT_LEFT, rainBase, right - PLOT_LEFT, GxEPD_BLACK);
+        int wettest = 0;
+        bool snow = false;
+        for (int i = 0; i < hourCount; i++) {
+            int chance = hours[i].rainChance;
+            if (chance > wettest) {
+                wettest = chance;
+                snow = hours[i].icon == "snow";
+            }
+            if (chance < 5) continue;
+            int16_t height = chance * rainHeight / 100;
+            if (height < 2) height = 2;
+            display.fillRect(hourX(i) - HOUR_WIDTH / 2 + 2, rainBase - height, HOUR_WIDTH - 4, height, GxEPD_BLACK);
+        }
 
-        // Moon phase text (right side, centered in remaining space)
-        int16_t moonTextAreaX = moonIconX + UI_ICON_WIDTH + 4;
-        int16_t moonTextAreaWidth = col5X + colWidth - moonTextAreaX - 8;
-        int16_t moonTextCenterX = moonTextAreaX + moonTextAreaWidth / 2;
+        display.setTextColor(GxEPD_BLACK);
+        display.setFont(&FreeSansBold9pt7b);
+        drawTextLeft(display, snow ? "Snow" : "Rain", 8, rainBase - 2);
+        drawTextLeft(display, "Gusts", 8, gustLine);
 
-        // Use abbreviated phase names to fit
-        const char* shortPhase = moonInfo.name;
-        if (strcmp(moonInfo.name, "Waxing Crescent") == 0) shortPhase = "Wax Cres";
-        else if (strcmp(moonInfo.name, "Waning Crescent") == 0) shortPhase = "Wan Cres";
-        else if (strcmp(moonInfo.name, "Waxing Gibbous") == 0) shortPhase = "Wax Gibb";
-        else if (strcmp(moonInfo.name, "Waning Gibbous") == 0) shortPhase = "Wan Gibb";
-        else if (strcmp(moonInfo.name, "First Quarter") == 0) shortPhase = "1st Qtr";
-        else if (strcmp(moonInfo.name, "Third Quarter") == 0) shortPhase = "3rd Qtr";
+        // Every third hour is labelled; the first label is a full column in.
+        for (int i = 1; i < hourCount; i += 3) {
+            const int16_t x = hourX(i);
+            display.fillRect(x - 19, top, 38, 36, GxEPD_WHITE);
+            WeatherIcons::drawIcon(display, hours[i].icon.c_str(), x - 18, top, 36);
+
+            const int16_t y = tempY(hours[i].temperature);
+            display.fillCircle(x, y, 4, GxEPD_RED);
+            display.setFont(&FreeSansBold9pt7b);
+            drawPatchText(display, String(hours[i].temperature), x, y - 9);
+
+            display.setFont(&FreeSans9pt7b);
+            drawTextCentered(display, String(hours[i].gust), x, gustLine);
+            drawTextCentered(display, hourName(localHour(hours[i].at)), x, hourLine);
+        }
 
         display.setFont(&FreeSans9pt7b);
-        display.setTextColor(GxEPD_BLACK);
-        display.getTextBounds("Moon", 0, 0, &x1, &y1, &w, &h);
-        display.setCursor(moonTextCenterX - w / 2, col5BottomY + 32);
-        display.print("Moon");
+        if (wettest < 5) {
+            drawPatchText(display, "None expected", PLOT_LEFT + 62, rainBase - 4);
+        } else {
+            // The chance, above the tallest bar of each wet spell
+            for (int i = 0; i < hourCount; i++) {
+                int chance = hours[i].rainChance;
+                if (chance < 20) continue;
+                bool peak = true;
+                for (int j = i - 4; j <= i + 4; j++) {
+                    if (j < 0 || j >= hourCount || j == i) continue;
+                    if (hours[j].rainChance > chance || (hours[j].rainChance == chance && j < i)) peak = false;
+                }
+                if (!peak) continue;
+                String text = String(chance) + "%";
+                int16_t barTop = rainBase - chance * rainHeight / 100;
+                int16_t x = hourX(i), half = textWidth(display, text) / 2 + 3;
+                if (x < PLOT_LEFT + half) x = PLOT_LEFT + half;
+                if (x > right - half) x = right - half;
+                if (chance >= 60) {
+                    // Tall enough to hold it: white on the bars, on a black patch
+                    display.fillRect(x - half, barTop, 2 * half, rainBase - barTop, GxEPD_BLACK);
+                    display.setTextColor(GxEPD_WHITE);
+                    drawTextCentered(display, text, x, rainBase - 3);
+                    display.setTextColor(GxEPD_BLACK);
+                } else {
+                    drawPatchText(display, text, x, barTop - 3);
+                }
+            }
+        }
+    }
 
-        display.getTextBounds(shortPhase, 0, 0, &x1, &y1, &w, &h);
-        display.setCursor(moonTextCenterX - w / 2, col5BottomY + 55);
-        display.print(shortPhase);
+    // ---- The week
+
+    void drawWeek(EpdDisplay& display) {
+        if (dayCount < 2) return;
+        const int16_t top = 364, barTop = 389, barBottom = 456;
+        const int16_t columnWidth = 112, left = 8;
+        display.fillRect(8, top - 2, 784, 2, GxEPD_BLACK);
+
+        int low = days[1].low, high = days[1].high;
+        for (int i = 2; i < dayCount; i++) {
+            if (days[i].low < low) low = days[i].low;
+            if (days[i].high > high) high = days[i].high;
+        }
+        const int span = high - low < 10 ? 10 : high - low;
+        auto tempY = [&](int t) { return (int16_t)(barBottom - (t - low) * (barBottom - barTop) / span); };
+
+        for (int i = 1; i < dayCount; i++) {
+            const int16_t x = left + (i - 1) * columnWidth;
+            if (i > 1) display.drawFastVLine(x, top + 8, 100, GxEPD_BLACK);
+
+            const int16_t iconX = x + 34;
+            display.setTextColor(GxEPD_BLACK);
+            display.setFont(&FreeSansBold9pt7b);
+            drawTextCentered(display, days[i].name.substring(0, 3), iconX, top + 20);
+            WeatherIcons::drawIcon(display, days[i].icon.c_str(), iconX - 18, top + 28, 36);
+            if (days[i].rainChance >= 5) {
+                display.setFont(days[i].rainChance >= 50 ? &FreeSansBold9pt7b : &FreeSans9pt7b);
+                drawTextCentered(display, String(days[i].rainChance) + "%", iconX, top + 84);
+            }
+
+            // From the low up to the high, on one scale for the whole week
+            const int16_t barX = x + 86;
+            const int16_t yHigh = tempY(days[i].high), yLow = tempY(days[i].low);
+            display.fillRoundRect(barX - 5, yHigh, 10, yLow - yHigh + 1 < 8 ? 8 : yLow - yHigh + 1, 4, GxEPD_RED);
+            display.setFont(&FreeSansBold9pt7b);
+            drawTextCentered(display, String(days[i].high), barX, yHigh - 5);
+            display.setFont(&FreeSans9pt7b);
+            drawTextCentered(display, String(days[i].low), barX, yLow + 17);
+        }
+    }
+
+    static time_t epoch(JsonVariantConst iso) {
+        time_t at = 0;
+        LocalTime::epochFromIsoUtc(iso.as<const char*>(), at);
+        return at;
     }
 
 public:
-    WeatherView() : dataFetched(false), lastFetchOk(false), dailyCount(0), hourlyCount(0), temperature(0),
-                    feelsLike(0), humidity(0), windSpeed(0), windGust(0), windDirection(0),
-                    uvIndex(0.0) {}
-
     void render(EpdDisplay& display) override {
         display.setFullWindow();
         display.firstPage();
         do {
             display.fillScreen(GxEPD_WHITE);
             resetText(display);
-
             if (!dataFetched) {
                 drawNoData(display, "Loading weather data...");
                 continue;
             }
 
-            // Display: 800x480
-            // Top: tiles with the current conditions
-            // Middle: Hourly graph
-            // Bottom: 7-day forecast
-            drawTileHeader(display);
+            display.setTextColor(GxEPD_BLACK);
+            drawNow(display);
+            drawWind(display, 322);
+            drawSun(display, 444);
+            drawMoon(display, 572);
+            drawFigures(display);
 
-            int16_t x1, y1;
-            uint16_t w, h;
-            char detailsStr[64];
+            if (alertText.length() > 0) drawAlertBand(display, alertText, 8, 146, 784);
+            else display.fillRect(8, 154, 784, 2, GxEPD_BLACK);
 
-            // Layout constants
-            int16_t cornerRadius = 8;
-            int16_t boxSpacing = 6;
-            int16_t margin = 8;
-
-            // === 12-HOUR FORECAST WITH TEMPERATURE GRAPH ===
-            int16_t topSectionBottom = 168;
-            int16_t forecastY = 385;  // 7-day forecast Y position (moved down for padding)
-
-            if (hourlyCount > 0) {
-                // Graph area dimensions
-                int16_t graphStartX = 20;
-                int16_t graphPadding = 20;  // Padding between graph bottom and forecast
-                int16_t availableSpace = forecastY - topSectionBottom - boxSpacing - graphPadding;
-                int16_t graphHeight = availableSpace - 10;
-                int16_t graphStartY = topSectionBottom + boxSpacing + 5;
-
-                // An official weather alert gets a band across the top of
-                // this section, and the graph gives up that much height.
-                if (alertText.length() > 0) {
-                    int16_t alertY = topSectionBottom + 5;
-                    int16_t used = ALERT_BAND_HEIGHT + 2;
-                    drawAlertBand(display, alertText, margin, alertY, 800 - 2 * margin);
-                    graphStartY += used;
-                    graphHeight -= used;
-                }
-                int16_t graphWidth = 760;  // 800 - 40px margins
-                int16_t columnWidth = graphWidth / 12;  // ~63px per hour
-
-                // Below the temperature curve, from the top down: each
-                // hour's temperature, then a row of rain bars standing on a
-                // base line, then the hour labels.
-                int16_t graphBottomPadding = 72;
-                int16_t rainBaseY = graphStartY + graphHeight - 12;
-                const int16_t rainBarMaxHeight = 18;
-                const int16_t rainBarWidth = 28;
-                display.drawFastHLine(graphStartX, rainBaseY, graphWidth, GxEPD_BLACK);
-
-                // Find min and max temperatures for scaling
-                int minTemp = hourly[0].temperature;
-                int maxTemp = hourly[0].temperature;
-                for (int i = 1; i < hourlyCount && i < 12; i++) {
-                    if (hourly[i].temperature < minTemp) minTemp = hourly[i].temperature;
-                    if (hourly[i].temperature > maxTemp) maxTemp = hourly[i].temperature;
-                }
-
-                // Add padding to the temperature range for visual clarity
-                int tempRange = maxTemp - minTemp;
-                if (tempRange < 10) {
-                    minTemp -= 5;
-                    maxTemp += 5;
-                    tempRange = maxTemp - minTemp;
-                }
-
-                // Draw the graph - first pass: lines only
-                // Temp graph area: from graphStartY + 42 (icon space at top for 36px icons) to graphStartY + graphHeight - graphBottomPadding
-                int16_t graphTopMargin = 42;  // Space for 36px icons above max temp point
-                int16_t graphableHeight = graphHeight - graphTopMargin - graphBottomPadding;
-
-                for (int i = 0; i < hourlyCount - 1 && i < 11; i++) {
-                    int16_t colX = graphStartX + (i * columnWidth);
-                    int16_t centerX = colX + columnWidth / 2;
-
-                    int16_t tempY = graphStartY + graphTopMargin + graphableHeight -
-                                    ((hourly[i].temperature - minTemp) * graphableHeight) / tempRange;
-
-                    int16_t nextColX = graphStartX + ((i + 1) * columnWidth);
-                    int16_t nextCenterX = nextColX + columnWidth / 2;
-                    int16_t nextTempY = graphStartY + graphTopMargin + graphableHeight -
-                                        ((hourly[i + 1].temperature - minTemp) * graphableHeight) / tempRange;
-
-                    // Draw line connecting temperature points (red line)
-                    display.drawLine(centerX, tempY, nextCenterX, nextTempY, GxEPD_RED);
-                }
-
-                // Second pass: draw all other elements
-                for (int i = 0; i < hourlyCount && i < 12; i++) {
-                    int16_t colX = graphStartX + (i * columnWidth);
-                    int16_t centerX = colX + columnWidth / 2;
-
-                    // Map temperature to Y position
-                    int16_t tempY = graphStartY + graphTopMargin + graphableHeight -
-                                    ((hourly[i].temperature - minTemp) * graphableHeight) / tempRange;
-
-                    // Draw temperature dot (red to match line)
-                    display.fillCircle(centerX, tempY, 3, GxEPD_RED);
-
-                    // Draw weather icon above the temperature point (36x36)
-                    int16_t hourIconX = centerX - 18;  // 36x36 icon, centered
-                    int16_t hourIconY = tempY - 40;
-                    WeatherIcons::drawIcon(display, hourly[i].icon.c_str(), hourIconX, hourIconY, 36);
-
-                    // Draw temperature value below the point (larger text)
-                    display.setFont(&FreeSans9pt7b);
-                    display.setTextColor(GxEPD_BLACK);
-                    drawTemperature(display, hourly[i].temperature, centerX, tempY + 18, 3, 1, GxEPD_BLACK);
-
-                    // Chance of rain or snow: a bar whose height is the
-                    // chance, with the figure above it. No bar means none.
-                    display.setFont(&FreeSans9pt7b);
-                    display.setTextColor(GxEPD_BLACK);
-                    if (hourly[i].precipitation > 0) {
-                        int16_t barHeight = (hourly[i].precipitation * rainBarMaxHeight) / 100;
-                        if (barHeight < 2) barHeight = 2;
-                        display.fillRect(centerX - rainBarWidth / 2, rainBaseY - barHeight, rainBarWidth, barHeight, GxEPD_BLACK);
-
-                        snprintf(detailsStr, sizeof(detailsStr), "%d%%", hourly[i].precipitation);
-                        display.getTextBounds(detailsStr, 0, 0, &x1, &y1, &w, &h);
-                        display.setCursor(centerX - w/2, rainBaseY - barHeight - 3);
-                        display.print(detailsStr);
-                    }
-
-                    // Hour along the bottom ("1 AM")
-                    String shortTime = shortenTime(hourly[i].time);
-                    display.getTextBounds(shortTime.c_str(), 0, 0, &x1, &y1, &w, &h);
-                    display.setCursor(centerX - w/2 - x1, graphStartY + graphHeight + 4);
-                    display.print(shortTime.c_str());
-                }
-            }
-
-            // === 7-DAY FORECAST (starting from tomorrow) ===
-            if (dailyCount > 1) {
-                int16_t forecastBoxSpacing = 4;
-                int16_t forecastTotalWidth = 800 - 20;  // 10px margin each side
-                int16_t forecastBoxWidth = (forecastTotalWidth - (6 * forecastBoxSpacing)) / 7;  // ~110px each
-                int16_t forecastBoxHeight = 95;
-                int16_t startX = 10;
-
-                // The coldest low and warmest high of the days shown. Each
-                // day's bar is placed on this scale, so the bars line up
-                // from card to card.
-                int weekLow = daily[1].low;
-                int weekHigh = daily[1].high;
-                for (int i = 2; i < dailyCount && i < 8; i++) {
-                    if (daily[i].low < weekLow) weekLow = daily[i].low;
-                    if (daily[i].high > weekHigh) weekHigh = daily[i].high;
-                }
-                int weekSpan = weekHigh - weekLow;
-                if (weekSpan < 1) weekSpan = 1;
-
-                // Start from index 1 (tomorrow)
-                for (int i = 1; i < dailyCount && i < 8; i++) {
-                    int16_t boxIndex = i - 1;
-                    int16_t boxX = startX + (boxIndex * (forecastBoxWidth + forecastBoxSpacing));
-
-                    // Draw rounded red box for each day
-                    display.drawRoundRect(boxX, forecastY, forecastBoxWidth, forecastBoxHeight, cornerRadius, GxEPD_RED);
-
-                    // Day of week, bold
-                    display.setFont(&FreeSansBold9pt7b);
-                    display.setTextColor(GxEPD_BLACK);
-                    String dayShort = daily[i].dayOfWeek.substring(0, 3);
-                    display.getTextBounds(dayShort.c_str(), 0, 0, &x1, &y1, &w, &h);
-                    display.setCursor(boxX + (forecastBoxWidth - w) / 2 - x1, forecastY + 17);
-                    display.print(dayShort.c_str());
-
-                    // Weather icon (centered, use medium 36x36)
-                    int16_t dayIconX = boxX + (forecastBoxWidth - 36) / 2;
-                    WeatherIcons::drawIcon(display, daily[i].icon.c_str(), dayIconX, forecastY + 19, 36);
-
-                    // Low on the left, high on the right, and between them a
-                    // range bar: a thin track for the week's range with a
-                    // thick bar from this day's low to its high.
-                    display.setFont(&FreeSans9pt7b);
-                    display.setTextColor(GxEPD_BLACK);
-                    const int16_t tempBaseline = forecastY + 70;
-                    char lowStr[8], highStr[8];
-                    snprintf(lowStr, sizeof(lowStr), "%d", daily[i].low);
-                    snprintf(highStr, sizeof(highStr), "%d", daily[i].high);
-                    int16_t lowWidth = textWidth(display, lowStr);
-                    int16_t highWidth = textWidth(display, highStr);
-
-                    display.setCursor(boxX + 8, tempBaseline);
-                    display.print(lowStr);
-                    display.setCursor(boxX + forecastBoxWidth - 8 - highWidth, tempBaseline);
-                    display.print(highStr);
-
-                    int16_t trackX = boxX + 8 + lowWidth + 6;
-                    int16_t trackWidth = (boxX + forecastBoxWidth - 8 - highWidth - 6) - trackX;
-                    int16_t trackY = tempBaseline - 6;
-                    display.drawFastHLine(trackX, trackY, trackWidth, GxEPD_BLACK);
-                    int16_t barStart = trackX + ((daily[i].low - weekLow) * trackWidth) / weekSpan;
-                    int16_t barEnd = trackX + ((daily[i].high - weekLow) * trackWidth) / weekSpan;
-                    if (barEnd - barStart < 3) barEnd = barStart + 3;
-                    display.fillRect(barStart, trackY - 2, barEnd - barStart, 5, GxEPD_BLACK);
-
-                    // Chance of rain or snow, if any
-                    if (daily[i].precipitation > 0) {
-                        snprintf(detailsStr, sizeof(detailsStr), "%d%%", daily[i].precipitation);
-                        display.getTextBounds(detailsStr, 0, 0, &x1, &y1, &w, &h);
-                        display.setCursor(boxX + (forecastBoxWidth - w) / 2, forecastY + 88);
-                        display.print(detailsStr);
-                    }
-                    display.setFont();
-                }
-            }
-
+            drawHours(display);
+            drawWeek(display);
+            display.setFont();
         } while (display.nextPage());
     }
 
@@ -688,7 +456,6 @@ public:
             return;
         }
 
-        // An official weather alert, if one is in force
         alertText = "";
         const char* alertEvent = doc["alerts"][0]["event"].as<const char*>();
         const char* alertUntil = doc["alerts"][0]["until"].as<const char*>();
@@ -697,57 +464,53 @@ public:
             if (alertUntil != nullptr) alertText = alertText + " " + alertUntil;
         }
 
-        // Parse current weather
-        location = doc["location"].as<String>();
-        temperature = doc["current"]["temperature"].as<int>();
-        feelsLike = doc["current"]["feelsLike"].as<int>();
-        condition = doc["current"]["condition"].as<String>();
-        icon = doc["current"]["icon"].as<String>();
-        humidity = doc["current"]["humidity"].as<int>();
-        windSpeed = doc["current"]["windSpeed"].as<int>();
-        windGust = doc["current"]["windGust"].as<int>();
-        windDirection = doc["current"]["windDirection"].as<int>();
-        uvIndex = doc["current"]["uvIndex"].as<float>();
-        sunrise = doc["current"]["sunrise"].as<String>();
-        sunset = doc["current"]["sunset"].as<String>();
-        currentTime = doc["current"]["time"].as<String>();
+        now = epoch(doc["timestamp"]);
+        JsonObjectConst current = doc["current"];
+        madeAt = current["time"].as<String>();
+        temperature = current["temperature"].as<int>();
+        feelsLike = current["feelsLike"].as<int>();
+        condition = current["condition"].as<String>();
+        icon = current["icon"].as<String>();
+        humidity = current["humidity"].as<int>();
+        dewPoint = current["dewPoint"].as<int>();
+        pressure = current["pressure"].as<int>();
+        windSpeed = current["windSpeed"].as<int>();
+        windGust = current["windGust"].as<int>();
+        windDirection = current["windDirection"].as<int>();
 
-        // Parse hourly forecast (get next 12 hours)
-        JsonArray hourlyArray = doc["hourly"];
-        hourlyCount = 0;
-        for (JsonObject hour : hourlyArray) {
-            if (hourlyCount >= 12) break;
-
-            hourly[hourlyCount].time = hour["time"].as<String>();
-            hourly[hourlyCount].temperature = hour["temperature"].as<int>();
-            hourly[hourlyCount].icon = hour["icon"].as<String>();
-            hourly[hourlyCount].precipitation = hour["precipitationProbability"].as<int>();
-            hourlyCount++;
+        hourCount = 0;
+        for (JsonObjectConst hour : doc["hourly"].as<JsonArrayConst>()) {
+            if (hourCount >= MAX_HOURS) break;
+            Hour& h = hours[hourCount++];
+            h.at = epoch(hour["timestamp"]);
+            h.temperature = hour["temperature"].as<int>();
+            h.rainChance = hour["precipitationProbability"].as<int>();
+            h.gust = hour["windGust"].as<int>();
+            h.icon = hour["icon"].as<String>();
         }
 
-        // Parse daily forecast (get up to 8 days - today + 7 future)
-        JsonArray dailyArray = doc["daily"];
-        dailyCount = 0;
-        for (JsonObject day : dailyArray) {
-            if (dailyCount >= 8) break;
-
-            daily[dailyCount].date = day["date"].as<String>();
-            daily[dailyCount].dayOfWeek = day["dayOfWeek"].as<String>();
-            daily[dailyCount].high = day["high"].as<int>();
-            daily[dailyCount].low = day["low"].as<int>();
-            daily[dailyCount].condition = day["condition"].as<String>();
-            daily[dailyCount].icon = day["icon"].as<String>();
-            daily[dailyCount].precipitation = day["precipitationProbability"].as<int>();
-            daily[dailyCount].moonPhase = day["moonPhase"].as<float>();
-            dailyCount++;
+        dayCount = 0;
+        for (JsonObjectConst day : doc["daily"].as<JsonArrayConst>()) {
+            if (dayCount >= MAX_DAYS) break;
+            if (dayCount == 0) {
+                uvPeak = day["uvIndex"].as<float>();
+                moonPhase = day["moonPhase"].as<float>();
+            }
+            Day& d = days[dayCount++];
+            d.name = day["dayOfWeek"].as<String>();
+            d.icon = day["icon"].as<String>();
+            d.high = day["high"].as<int>();
+            d.low = day["low"].as<int>();
+            d.rainChance = day["precipitationProbability"].as<int>();
+            d.sunrise = epoch(day["sunrise"]);
+            d.sunset = epoch(day["sunset"]);
+            d.moonrise = epoch(day["moonrise"]);
+            d.moonset = epoch(day["moonset"]);
         }
 
         dataFetched = true;
         lastFetchOk = true;
-        Serial.println("Weather data parsed successfully!");
-        Serial.print("Location: "); Serial.println(location);
-        Serial.print("Temperature: "); Serial.println(temperature);
-        Serial.print("Condition: "); Serial.println(condition);
+        Serial.println(String("Weather data parsed: ") + hourCount + " hours, " + dayCount + " days");
     }
 
     bool lastUpdateSucceeded() override {
