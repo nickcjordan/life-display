@@ -1,6 +1,6 @@
 # Life Display
 
-Firmware for an always-on e-ink dashboard: an ESP32 driving a 7.5" 800×480 white/black/red e-paper panel. Its default screen is a home dashboard (date, current weather, the next twelve hours, tomorrow and the top headlines); it also has full weather, news and time views.
+Firmware for an always-on e-ink dashboard: an ESP32 driving a 7.5" 800×480 white/black/red e-paper panel. Its default screen is a home dashboard (a picture of the house in the current weather, the date, the next twelve hours, tomorrow and the top headlines, from `GET /home` and `GET /weather/scene`); it also has full weather, news and time views.
 
 The data comes from a small AWS backend in the companion repo, `life-display-api`. The ESP32 never talks to third-party services directly.
 
@@ -8,7 +8,7 @@ The data comes from a small AWS backend in the companion repo, `life-display-api
 
 | View | Shows | Endpoint |
 |------|-------|----------|
-| Weather | A picture of the current weather with the current conditions printed on it, a strip with sun, humidity, wind, UV and rain, 12-hour temperature graph with rain bars, 7-day forecast with range bars, and a band for an official weather alert | `GET /weather`, `GET /weather/scene` |
+| Weather | Tiles with the current conditions, sun, humidity, wind, UV, rain and moon, 12-hour temperature graph with rain bars, 7-day forecast with range bars, and a band for an official weather alert | `GET /weather` |
 | Time | Greeting, time, date | `GET /time` |
 | News | Eight stories from chosen outlets, four per page, pages turn every five minutes | `GET /news` |
 
@@ -90,7 +90,7 @@ What is real and what is a stand-in:
 - **Stand-in:** WiFi, the HTTP client, and the display class. The display stand-in follows GxEPD2's rules for each pixel: black, white and red are kept, other colours become white, and the screen is drawn in four pages.
 - **Not modelled:** the panel itself. Refresh time, ghosting, and how the inks look in real light only show on the hardware.
 
-Besides the normal screens, it draws each view with its out-of-date notice (`home-stale.png` and so on), the no-data screen (`no-data.png`), home and weather with a weather alert in force (`home-alert.png`, `weather-alert.png`, from `sim/fixtures/alert`), the weather view at night (`weather-night.png`), and the plain header it falls back to when the picture cannot be fetched (`weather-no-scene.png`).
+Besides the normal screens, it draws each view with its out-of-date notice (`home-stale.png` and so on), the no-data screen (`no-data.png`), home and weather with a weather alert in force (`home-alert.png`, `weather-alert.png`, from `sim/fixtures/alert`), the home view at night (`home-night.png`), and the plain header it falls back to when the picture cannot be fetched (`home-no-scene.png`).
 
 CI renders the sample screens on every pull request and attaches them to the run as the `screens` artifact.
 
