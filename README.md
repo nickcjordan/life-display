@@ -109,5 +109,5 @@ These run on the computer, not the board, and need a C++ compiler on it. CI runs
 
 - `DEV_CONTEXT.md`: history and non-obvious background
 - `docs/PANEL_NOTES.md`: what has been measured about the panel: refresh time, why partial redraws are not used, and the 153 dithered shades in `src/util/Shade.h`
-- `tools/panel-calibration/README.md`: how to measure the shades again with a webcam
+- `tools/panel-calibration/README.md`: how to measure the shades again with a webcam, and how to show any picture on the panel
 - `docs/ICON_GUIDE.md` and `docs/IMAGE2CPP_TROUBLESHOOTING.md`: older notes on converting icon images to bitmap arrays. The icons in use are in `src/icons`.
