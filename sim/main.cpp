@@ -16,9 +16,9 @@
 #include <Arduino.h>
 #include <GxEPD2_3C.h>
 #include <HTTPClient.h>
+#include "views/CalendarView.h"
 #include "views/HomeView.h"
 #include "views/NewsView.h"
-#include "views/TimeView.h"
 #include "views/WeatherView.h"
 #include "util/Clock.h"
 #include "util/LocalTime.h"
@@ -67,8 +67,8 @@ int main(int argc, char** argv) {
     WeatherView weather;
     ok &= show(weather, display, out + "/weather.ppm");
 
-    TimeView timeView;
-    ok &= show(timeView, display, out + "/time.ppm");
+    CalendarView calendar;
+    ok &= show(calendar, display, out + "/calendar.ppm");
 
     NewsView news;
     ok &= show(news, display, out + "/news.ppm");
@@ -81,7 +81,7 @@ int main(int argc, char** argv) {
     if (LocalTime::fromIsoUtc("2026-12-29T20:01:00Z", lastGood) && LocalTime::fromIsoUtc("2026-12-29T23:40:00Z", now)) {
         RefreshPolicy::formatStaleNotice(lastGood, now, notice, sizeof(notice));
     }
-    View* staleViews[] = {&home, &weather, &timeView, &news};
+    View* staleViews[] = {&home, &weather, &calendar, &news};
     for (View* view : staleViews) {
         view->setStaleNotice(notice);
         view->render(display);

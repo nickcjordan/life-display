@@ -42,6 +42,12 @@ public:
         return true;
     }
 
+    // How old the screen may get before it is redrawn with nothing new to
+    // show. Views that print no time of day can raise this.
+    virtual unsigned long maxUnchangedMs() {
+        return RefreshPolicy::MAX_UNCHANGED_SCREEN_AGE_MS;
+    }
+
     // Called by the main loop after every update(), with millis() and the
     // wall clock (0 if unknown), to keep track of how old the data is.
     void recordUpdate(unsigned long nowMs, time_t wallClock) {
@@ -229,13 +235,16 @@ protected:
     }
 
     // Returns text shortened to end in "..." so that it is no wider than
-    // maxWidth in the current font.
+    // maxWidth in the current font. Whole words are dropped; a word is only
+    // cut if it is the first and does not fit by itself.
     String withEllipsis(EpdDisplay& display, String text, uint16_t maxWidth) {
+        text.trim();
         while (text.length() > 0) {
-            text.trim();
             String candidate = text + "...";
             if (textWidth(display, candidate) <= maxWidth) return candidate;
-            text = text.substring(0, text.length() - 1);
+            int space = text.lastIndexOf(' ');
+            text = text.substring(0, space > 0 ? space : (int)text.length() - 1);
+            text.trim();
         }
         return String("...");
     }
