@@ -1,9 +1,10 @@
 // The calendar view: today's date in large figures, the days ahead worth
-// knowing about, and six weeks starting with this month, with holidays and
-// moon phases marked.
+// knowing about, and six weeks starting with this month, with holidays,
+// birthdays, anniversaries and moon phases marked.
 //
-// Only the date comes from the network; everything else is worked out in
-// util/Calendar.h. The screen changes once a day.
+// The date, and the birthdays and anniversaries, come from the API (which
+// keeps them out of this public code). Holidays and the moon are worked out
+// in util/Calendar.h. The screen changes once a day.
 #ifndef CALENDAR_VIEW_H
 #define CALENDAR_VIEW_H
 
@@ -29,18 +30,37 @@ private:
     static const int16_t LEFT = 12, LEFT_WIDTH = 236;
     static const int16_t GRID_LEFT = 270, GRID_TOP = 64, CELL_WIDTH = 74, CELL_HEIGHT = 69;
 
+    static const int MAX_SPECIAL_DAYS = 60;
+    static const int MAX_PER_DAY = 5;           // holidays and special days together
+
+    // Each kind has its own mark, told apart by shape: a bar for a holiday,
+    // a gift for a birthday and a heart for an anniversary.
+    enum Kind { HOLIDAY, BIRTHDAY, ANNIVERSARY };
+
     struct Event {
         long day;
-        const char* name;
+        Kind kind;
+        String name;
+    };
+
+    // A birthday or anniversary, on the same date every year.
+    struct SpecialDay {
+        int month;
+        int day;
+        Kind kind;
+        String label;
     };
 
     long today = 0;
-    long renderedDay = 0;                       // the date last drawn
     long gridStart = 0;                         // the Sunday in the top left cell
-    bool holiday[CELLS];
+    uint8_t marks[CELLS];                       // a bit for each Kind on that day
     int moon[CELLS];                            // a Calendar::Moon
-    const char* todayNames[Calendar::MAX_HOLIDAYS_PER_DAY];
+    Event todayEvents[MAX_PER_DAY];
     int todayCount = 0;
+    SpecialDay specialDays[MAX_SPECIAL_DAYS];
+    int specialDayCount = 0;
+    uint32_t signature = 0;                     // of the date and the special days
+    uint32_t renderedSignature = 0;             // the same, as last drawn
     Event events[MAX_EVENTS];
     int eventCount = 0;
     int nextMoon = 0;                           // the next phase, today's included
@@ -49,23 +69,53 @@ private:
     bool dataFetched = false;                   // a fetch has succeeded; the date stays up after a failed one
     bool lastFetchOk = false;
 
+    // Everything on one day, birthdays and anniversaries first. Returns how
+    // many there are.
+    int eventsOn(long day, Event out[MAX_PER_DAY]) {
+        const Calendar::Date date = Calendar::dateOf(day);
+        int count = 0;
+        for (int i = 0; i < specialDayCount && count < MAX_PER_DAY; i++) {
+            const SpecialDay& special = specialDays[i];
+            if (special.month == date.month && special.day == date.day) out[count++] = {day, special.kind, special.label};
+        }
+        const char* names[Calendar::MAX_HOLIDAYS_PER_DAY];
+        const int holidays = Calendar::holidaysOn(day, names);
+        for (int i = 0; i < holidays && count < MAX_PER_DAY; i++) out[count++] = {day, HOLIDAY, String(names[i])};
+        return count;
+    }
+
+    // Takes in the birthdays and anniversaries. The API sends null when it
+    // could not read them; the ones already here are then kept.
+    void readSpecialDays(JsonVariantConst list) {
+        if (!list.is<JsonArrayConst>()) return;
+        specialDayCount = 0;
+        for (JsonObjectConst item : list.as<JsonArrayConst>()) {
+            if (specialDayCount == MAX_SPECIAL_DAYS) break;
+            const char* label = item["label"] | "";
+            const Kind kind = strcmp(item["kind"] | "", "anniversary") == 0 ? ANNIVERSARY : BIRTHDAY;
+            specialDays[specialDayCount++] = {item["month"] | 0, item["day"] | 0, kind, String(label)};
+        }
+    }
+
     // Works out everything on the screen from today's date.
     void lookAhead() {
         const Calendar::Date date = Calendar::dateOf(today);
         const long first = Calendar::dayNumber(date.year, date.month, 1);
         gridStart = first - Calendar::weekday(first);
 
-        const char* names[Calendar::MAX_HOLIDAYS_PER_DAY];
+        Event found[MAX_PER_DAY];
         for (int i = 0; i < CELLS; i++) {
-            holiday[i] = Calendar::holidaysOn(gridStart + i, names) > 0;
+            marks[i] = 0;
+            const int count = eventsOn(gridStart + i, found);
+            for (int j = 0; j < count; j++) marks[i] |= 1 << found[j].kind;
             moon[i] = Calendar::NO_PHASE;
         }
 
-        todayCount = Calendar::holidaysOn(today, todayNames);
+        todayCount = eventsOn(today, todayEvents);
         eventCount = 0;
         for (long day = today + 1; day < today + 366 && eventCount < MAX_EVENTS; day++) {
-            int count = Calendar::holidaysOn(day, names);
-            for (int i = 0; i < count && eventCount < MAX_EVENTS; i++) events[eventCount++] = {day, names[i]};
+            const int count = eventsOn(day, found);
+            for (int i = 0; i < count && eventCount < MAX_EVENTS; i++) events[eventCount++] = found[i];
         }
 
         nextMoonDay = 0;
@@ -111,6 +161,24 @@ private:
         if (!onBlack) display.drawCircle(cx, cy, radius - 1, GxEPD_BLACK);
     }
 
+    // A wrapped gift, 18 wide and 20 tall.
+    void drawGift(EpdDisplay& display, int16_t x, int16_t y, uint16_t ink, uint16_t paper) {
+        display.drawCircle(x + 5, y + 3, 3, ink);           // the bow
+        display.drawCircle(x + 12, y + 3, 3, ink);
+        display.fillRect(x, y + 6, 18, 5, ink);             // the lid
+        display.fillRect(x + 1, y + 12, 16, 8, ink);        // the box
+        display.fillRect(x + 8, y + 6, 2, 14, paper);       // the ribbon
+    }
+
+    // A heart, 18 wide and 17 tall.
+    void drawHeart(EpdDisplay& display, int16_t x, int16_t y, uint16_t ink) {
+        display.fillCircle(x + 4, y + 4, 4, ink);
+        display.fillCircle(x + 13, y + 4, 4, ink);
+        display.fillRect(x + 4, y + 2, 10, 5, ink);
+        display.fillTriangle(x, y + 6, x + 17, y + 6, x + 8, y + 16, ink);
+        display.fillTriangle(x, y + 6, x + 17, y + 6, x + 9, y + 16, ink);
+    }
+
     // "Fri, Jan 1, in 2 days"
     String describe(long day) {
         const Calendar::Date date = Calendar::dateOf(day);
@@ -146,8 +214,8 @@ private:
         drawCenteredOn(display, String(date.day), center, 207);
 
         if (todayCount > 0) {
-            String name = todayNames[0];
-            for (int i = 1; i < todayCount; i++) name += String(" & ") + todayNames[i];
+            String name = todayEvents[0].name;
+            for (int i = 1; i < todayCount; i++) name += String(" & ") + todayEvents[i].name;
             display.fillRect(LEFT, 219, LEFT_WIDTH, 26, GxEPD_RED);
             display.setFont(todayCount > 1 ? &FreeSans9pt7b : &FreeSansBold9pt7b);     // two names need the room
             display.setTextColor(GxEPD_WHITE);
@@ -163,11 +231,13 @@ private:
 
         int16_t top = 292;
         for (int i = 0; i < eventCount; i++) {
-            display.fillRect(LEFT, top, 5, 36, GxEPD_RED);
+            if (events[i].kind == BIRTHDAY) drawGift(display, LEFT, top + 8, GxEPD_BLACK, GxEPD_WHITE);
+            else if (events[i].kind == ANNIVERSARY) drawHeart(display, LEFT, top + 10, GxEPD_RED);
+            else display.fillRect(LEFT + 6, top, 5, 36, GxEPD_RED);
             display.setFont(&FreeSansBold9pt7b);
-            drawText(display, events[i].name, LEFT + 14, top + 13);
+            drawText(display, fitText(display, events[i].name, GRID_LEFT - LEFT - 32), LEFT + 26, top + 13);
             display.setFont(&FreeSans9pt7b);
-            drawText(display, describe(events[i].day), LEFT + 14, top + 32);
+            drawText(display, describe(events[i].day), LEFT + 26, top + 32);
             top += 47;
         }
 
@@ -209,13 +279,24 @@ private:
             }
             display.setTextColor(GxEPD_BLACK);
 
-            // Below the number: the moon, then a red bar for a holiday
-            const bool hasMoon = moon[i] != Calendar::NO_PHASE;
-            if (hasMoon) drawMoon(display, moon[i], x + 16, y + 53, 9, isToday);
-            if (holiday[i]) {
-                const int16_t inset = hasMoon ? 32 : 7;
-                display.fillRect(x + inset, y + 49, CELL_WIDTH - inset - 7, 8, GxEPD_RED);
+            // Below the number, left to right: the moon, a gift for a
+            // birthday, a heart for an anniversary, and a red bar for a
+            // holiday in the space that is left
+            int16_t left = x + 7;
+            if (moon[i] != Calendar::NO_PHASE) {
+                drawMoon(display, moon[i], x + 16, y + 53, 9, isToday);
+                left += 23;
             }
+            if (marks[i] & (1 << BIRTHDAY)) {
+                drawGift(display, left, y + 43, isToday ? GxEPD_WHITE : GxEPD_BLACK, isToday ? GxEPD_BLACK : GxEPD_WHITE);
+                left += 22;
+            }
+            if (marks[i] & (1 << ANNIVERSARY)) {
+                drawHeart(display, left, y + 45, isToday ? GxEPD_WHITE : GxEPD_RED);
+                left += 22;
+            }
+            const int16_t room = x + CELL_WIDTH - 7 - left;
+            if ((marks[i] & (1 << HOLIDAY)) && room > 0) display.fillRect(left, y + 49, room, 8, GxEPD_RED);
         }
     }
 
@@ -238,7 +319,7 @@ public:
             display.setFont();
         } while (display.nextPage());
 
-        if (dataFetched) renderedDay = today;
+        if (dataFetched) renderedSignature = signature;
     }
 
     void update() override {
@@ -252,7 +333,14 @@ public:
         }
 
         today = Calendar::dayNumber(local.tm_year + 1900, local.tm_mon + 1, local.tm_mday);
+        readSpecialDays(doc["specialDays"]);
         lookAhead();
+
+        signature = hashText(HASH_SEED, String((int)today));
+        for (int i = 0; i < specialDayCount; i++) {
+            const SpecialDay& special = specialDays[i];
+            signature = hashText(signature, String(special.month) + "-" + String(special.day) + " " + special.label);
+        }
         dataFetched = true;
         lastFetchOk = true;
         Serial.println(String("Date: ") + String(local.tm_year + 1900) + "-" + String(local.tm_mon + 1) + "-" + String(local.tm_mday));
@@ -263,7 +351,7 @@ public:
     }
 
     bool contentChanged() override {
-        return today != renderedDay;
+        return signature != renderedSignature;
     }
 
     // Nothing on this screen ages during the day.
