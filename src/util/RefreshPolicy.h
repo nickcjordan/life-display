@@ -52,15 +52,17 @@ inline unsigned long staleAfterMs(unsigned long refreshIntervalMs) {
 //   noticeChanged   the out-of-date notice appeared, changed or cleared
 //   contentChanged  the fresh data differs from what is on screen
 //   screenAgeMs     time since the screen was last drawn
+//   maxAgeMs        redraw an unchanged screen once it is this old
 //
 // A button press always redraws, because the view changed. An automatic
 // refresh redraws only when there is something new to show.
 inline bool shouldRedraw(bool automatic, bool fetchOk, bool noticeChanged, bool contentChanged,
-                         unsigned long screenAgeMs) {
+                         unsigned long screenAgeMs,
+                         unsigned long maxAgeMs = MAX_UNCHANGED_SCREEN_AGE_MS) {
     if (!automatic) return true;
     if (noticeChanged) return true;
     if (!fetchOk) return false;
-    return contentChanged || screenAgeMs >= MAX_UNCHANGED_SCREEN_AGE_MS;
+    return contentChanged || screenAgeMs >= maxAgeMs;
 }
 
 // The notice shown on a screen whose data is out of date:

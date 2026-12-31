@@ -12,7 +12,7 @@
 #include "views/ViewRouter.h"
 #include "views/HomeView.h"
 #include "views/WeatherView.h"
-#include "views/TimeView.h"
+#include "views/CalendarView.h"
 #include "views/NewsView.h"
 #include "config/pins.h"
 #include "config/settings.h"
@@ -46,7 +46,7 @@ EpdDisplay display(PatientPanel(DISPLAY_CS, DISPLAY_DC, DISPLAY_RST, DISPLAY_BUS
 ViewRouter router;
 HomeView homeView;
 WeatherView weatherView;
-TimeView timeView;
+CalendarView calendarView;
 NewsView newsView;
 
 // State tracking
@@ -79,7 +79,7 @@ const ButtonRole BUTTONS[] = {
     {BUTTON_1_PIN, "home"},
     {BUTTON_2_PIN, "weather"},
     {BUTTON_3_PIN, "news"},
-    {BUTTON_4_PIN, "time"},
+    {BUTTON_4_PIN, "calendar"},
 };
 const int BUTTON_COUNT = sizeof(BUTTONS) / sizeof(BUTTONS[0]);
 ButtonPanel buttonPanel;
@@ -145,7 +145,8 @@ void updateAndRender(bool automatic = false) {
     currentView->recordUpdate(now, Clock::now(now));
     bool noticeChanged = currentView->setStaleNotice(staleNoticeFor(currentView, now));
 
-    if (RefreshPolicy::shouldRedraw(automatic, ok, noticeChanged, currentView->contentChanged(), now - lastRender)) {
+    if (RefreshPolicy::shouldRedraw(automatic, ok, noticeChanged, currentView->contentChanged(), now - lastRender,
+                                    currentView->maxUnchangedMs())) {
         drawCurrentView();
     } else if (ok) {
         Serial.println("Nothing new to show. Screen left as it is.");
@@ -277,7 +278,7 @@ void setup() {
     router.registerView(&homeView);
     router.registerView(&weatherView);
     router.registerView(&newsView);
-    router.registerView(&timeView);
+    router.registerView(&calendarView);
 
     // Setup LED
     Serial.println("Setting up LED...");

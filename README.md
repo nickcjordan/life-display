@@ -1,6 +1,6 @@
 # Life Display
 
-Firmware for an always-on e-ink dashboard: an ESP32 driving a 7.5" 800×480 white/black/red e-paper panel. Its default screen is a home dashboard (a picture of the house in the current weather, the date, the next twelve hours, tomorrow and the top headlines, from `GET /home` and `GET /weather/scene`); it also has full weather, news and time views.
+Firmware for an always-on e-ink dashboard: an ESP32 driving a 7.5" 800×480 white/black/red e-paper panel. Its default screen is a home dashboard (a picture of the house in the current weather, the date, the next twelve hours, tomorrow and the top headlines, from `GET /home` and `GET /weather/scene`); it also has full weather, news and calendar views.
 
 The data comes from a small AWS backend in the companion repo, `life-display-api`. The ESP32 never talks to third-party services directly.
 
@@ -9,10 +9,10 @@ The data comes from a small AWS backend in the companion repo, `life-display-api
 | View | Shows | Endpoint |
 |------|-------|----------|
 | Weather | The current conditions with a wind dial, the sun's path and the moon; a 24-hour chart of temperature, chance of rain and gusts with the night shaded; seven days on one temperature scale; and a band for an official weather alert | `GET /weather` |
-| Time | Greeting, time, date | `GET /time` |
+| Calendar | Today's date in large figures, the next holidays and moon phase, and six weeks with holidays and moon phases marked. Only the date is fetched; the rest is worked out on the device | `GET /time` |
 | News | Eight stories from chosen outlets on one screen, grouped by topic | `GET /news` |
 
-Each view has its own button: home, weather, news, time, left to right. Pressing the button of the view already on screen refreshes it.
+Each view has its own button: home, weather, news, calendar, left to right. Pressing the button of the view already on screen refreshes it.
 
 ## Hardware
 
@@ -51,19 +51,20 @@ src/input/            reading the buttons
 src/network/          fetching JSON from the API over WiFi
 src/util/             local time conversion, the device clock, the redraw rules, dithered shades
 src/tools/            calibration mode, only in the calibration build
+src/fonts/            large digits for the calendar, made by tools/fonts
 src/icons/            weather and UI icon bitmaps (24, 36 and 64 px)
 test/                 host-side unit tests
 sim/                  screen simulator: draws the views to PNG files
 scripts/              gen-secrets.ps1
-tools/                panel calibration with a webcam
+tools/                panel calibration with a webcam, and the large digits' generator
 docs/                 wiring, panel notes, the measured shade palette
 ```
 
 ## Refresh and time
 
-The view on screen fetches fresh data by itself: home and weather every 30 minutes, news every hour, the time view every 5 minutes. A full refresh of this panel takes about 20 seconds and flashes, so the screen is redrawn only when there is something new to show:
+The view on screen fetches fresh data by itself: home and weather every 30 minutes, news and the calendar every hour. A full refresh of this panel takes about 20 seconds and flashes, so the screen is redrawn only when there is something new to show:
 
-- **Nothing changed:** if the fresh data is the same as what is on screen, the screen is left alone. Home and news can tell; weather and time always redraw. An unchanged screen is still redrawn after two hours.
+- **Nothing changed:** if the fresh data is the same as what is on screen, the screen is left alone. Home, news and the calendar can tell; weather always redraws. An unchanged screen is still redrawn after two hours, or after a day for the calendar.
 - **Quiet hours:** from 11 PM to 6 AM nothing is fetched or redrawn. The buttons still work. Change the hours in `src/config/settings.h`; set both to the same hour to turn this off.
 - **Failed fetch:** a request that gets no answer, or a gateway error, is tried up to three times in a row. If it still fails, the screen keeps what it was showing and the device tries again 5 minutes later. Once the data is two refresh intervals old, the screen is redrawn once with a "No update since 2:01 PM" notice in a black box, which clears on the next good fetch.
 - **No data at all:** a view that has never managed to fetch says "Can't get data right now".

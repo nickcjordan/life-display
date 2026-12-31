@@ -71,7 +71,7 @@ Open the serial monitor at 115200 baud and reset the board. During startup the f
 Button 1 (GPIO 32, home): HIGH - not pressed
 Button 2 (GPIO 33, weather): HIGH - not pressed
 Button 3 (GPIO 4, news): HIGH - not pressed
-Button 4 (GPIO 16, time): HIGH - not pressed
+Button 4 (GPIO 16, calendar): HIGH - not pressed
 ```
 
 - `HIGH - not pressed` for all four means the wiring is plausible. A pin with no button on it also reads HIGH.
