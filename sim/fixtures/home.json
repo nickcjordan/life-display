@@ -4,6 +4,7 @@
     "dayOfWeek": "Tuesday",
     "monthDay": "December 29"
   },
+  "today": [],
   "weather": {
     "location": "Plano, TX",
     "temperature": 57,
