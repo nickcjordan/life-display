@@ -10,7 +10,7 @@ The data comes from a small AWS backend in the companion repo, `life-display-api
 |------|-------|----------|
 | Weather | The current conditions with a wind dial, the sun's path and the moon; a 24-hour chart of temperature, chance of rain and gusts with the night shaded; seven days on one temperature scale; and a band for an official weather alert | `GET /weather` |
 | Calendar | Today's date in large figures, the next holidays and moon phase, and six weeks with holidays and moon phases marked. Only the date is fetched; the rest is worked out on the device | `GET /time` |
-| News | Eight stories from chosen outlets on one screen, grouped by topic | `GET /news` |
+| News | Up to twelve stories from chosen outlets on one screen, grouped by topic | `GET /news` |
 
 Each view has its own button: home, weather, news, calendar, left to right. Pressing the button of the view already on screen refreshes it.
 
