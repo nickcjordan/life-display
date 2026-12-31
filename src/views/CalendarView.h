@@ -214,12 +214,22 @@ private:
         drawCenteredOn(display, String(date.day), center, 207);
 
         if (todayCount > 0) {
-            String name = todayEvents[0].name;
-            for (int i = 1; i < todayCount; i++) name += String(" & ") + todayEvents[i].name;
-            display.fillRect(LEFT, 219, LEFT_WIDTH, 26, GxEPD_RED);
-            display.setFont(todayCount > 1 ? &FreeSans9pt7b : &FreeSansBold9pt7b);     // two names need the room
+            // One line if it fits, otherwise the first on a line of its own
+            // and the rest below it
+            String rest = "";
+            for (int i = 1; i < todayCount; i++) rest += (i > 1 ? String(" & ") : String("")) + todayEvents[i].name;
+            const String all = todayCount > 1 ? todayEvents[0].name + " & " + rest : todayEvents[0].name;
+            const int16_t room = LEFT_WIDTH - 12;
+            display.setFont(&FreeSansBold9pt7b);
+            const bool twoLines = todayCount > 1 && textWidth(display, all) > room;
+            display.fillRect(LEFT, twoLines ? 214 : 219, LEFT_WIDTH, twoLines ? 38 : 26, GxEPD_RED);
             display.setTextColor(GxEPD_WHITE);
-            drawCenteredOn(display, fitText(display, name, LEFT_WIDTH - 12), center, 237);
+            if (twoLines) {
+                drawCenteredOn(display, fitText(display, todayEvents[0].name, room), center, 229);
+                drawCenteredOn(display, fitText(display, rest, room), center, 246);
+            } else {
+                drawCenteredOn(display, fitText(display, all, room), center, 237);
+            }
             display.setTextColor(GxEPD_BLACK);
         }
     }
