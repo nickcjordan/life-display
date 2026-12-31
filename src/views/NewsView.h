@@ -1,8 +1,9 @@
 // The news view: a front page with every story on one screen.
 //
 // Stories are grouped by topic into up to four sections. Each section leads
-// with a large headline and the start of its story, and the rest follow as
-// smaller headlines for as long as there is room.
+// with a headline and the start of its story, and the rest follow as
+// headlines alone. Four sections of three stories fill the screen. Headlines
+// come first: the start of the story is shown only where they leave room.
 #ifndef NEWS_VIEW_H
 #define NEWS_VIEW_H
 
@@ -13,13 +14,13 @@
 
 #include <Fonts/FreeSans9pt7b.h>
 #include <Fonts/FreeSansBold9pt7b.h>
-#include <Fonts/FreeSansBold12pt7b.h>
 #include <Fonts/FreeSansBold18pt7b.h>
 
 class NewsView : public View {
 private:
     static const int MAX_ARTICLES = 12;
     static const int MAX_SECTIONS = 4;
+    static const int TITLE_LINES = 3;
 
     struct Article {
         String title;
@@ -100,7 +101,7 @@ private:
     // Draws one section in the box from (left, top), width by height.
     void drawSection(EpdDisplay& display, const String& topic, int16_t left, int16_t top, int16_t width, int16_t height) {
         const int16_t bottom = top + height;
-        int16_t y = top + 24;           // where the next line's space begins
+        int16_t y = top + 22;           // where the next line's space begins
         bool lead = true;
 
         for (int i = 0; i < articleCount; i++) {
@@ -122,21 +123,21 @@ private:
                 drawRight(display, when, left + width, top + 14);
                 drawText(display, fitText(display, story.source, width - tab - whenWidth - 20), left + tab + 8, top + 14);
 
-                display.setFont(&FreeSansBold12pt7b);
-                String lines[3];
-                int count = wrapToWidth(display, story.title, width, lines, 3);
+                display.setFont(&FreeSansBold9pt7b);
+                String lines[TITLE_LINES];
+                int count = wrapToWidth(display, story.title, width, lines, TITLE_LINES);
                 for (int line = 0; line < count; line++) {
-                    y += 23;
+                    y += 18;
                     drawText(display, lines[line], left, y);
                 }
 
-                // The start of the story, leaving room for the next headline
-                int16_t reserved = hasAnother(i, topic) ? nextHeight(display, i, topic, width) : 0;
+                // The start of the story, leaving room for the headlines below
+                int16_t reserved = heightBelow(display, i, topic, width);
                 display.setFont(&FreeSans9pt7b);
                 int room = (bottom - reserved - y - 6) / 18;
                 String text[6];
                 if (room > 6) room = 6;
-                if (room > 0) {
+                if (room > 1) {     // one line is too little to say anything
                     count = wrapToWidth(display, story.description, width, text, room);
                     y += 4;
                     for (int line = 0; line < count; line++) {
@@ -148,11 +149,11 @@ private:
                 continue;
             }
 
-            // A smaller headline under a thin rule
+            // A headline alone, under a thin rule
             display.setFont(&FreeSansBold9pt7b);
-            String lines[2];
-            int count = wrapToWidth(display, story.title, width, lines, 2);
-            if (y + 14 + count * 18 > bottom) break;
+            String lines[TITLE_LINES];
+            int count = wrapToWidth(display, story.title, width, lines, TITLE_LINES);
+            if (y + 12 + count * 18 > bottom) break;
             y += 11;
             display.drawFastHLine(left, y, width, GxEPD_BLACK);
             y += 1;
@@ -163,22 +164,16 @@ private:
         }
     }
 
-    bool hasAnother(int after, const String& topic) const {
-        for (int i = after + 1; i < articleCount; i++) {
-            if (articles[i].topic == topic) return true;
-        }
-        return false;
-    }
-
-    // Height of the next smaller headline in a section.
-    int16_t nextHeight(EpdDisplay& display, int after, const String& topic, int16_t width) {
-        for (int i = after + 1; i < articleCount; i++) {
+    // Height of the headlines that follow the lead story of a section.
+    int16_t heightBelow(EpdDisplay& display, int lead, const String& topic, int16_t width) {
+        display.setFont(&FreeSansBold9pt7b);
+        int16_t height = 0;
+        for (int i = lead + 1; i < articleCount; i++) {
             if (articles[i].topic != topic) continue;
-            display.setFont(&FreeSansBold9pt7b);
-            String lines[2];
-            return 18 + wrapToWidth(display, articles[i].title, width, lines, 2) * 18;
+            String lines[TITLE_LINES];
+            height += 12 + wrapToWidth(display, articles[i].title, width, lines, TITLE_LINES) * 18;
         }
-        return 0;
+        return height;
     }
 
 public:
