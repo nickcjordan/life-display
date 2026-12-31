@@ -1,13 +1,16 @@
 // Home dashboard: the default screen. A picture of the house in the current
 // weather with the conditions printed on its sky, the date, the next twelve
-// hours, tomorrow and the top headlines, from /home and /weather/scene.
+// hours, tomorrow and the top headlines, from /home and /weather/scene. On a
+// birthday, anniversary or holiday the headlines make room for a red box.
 #ifndef HOME_VIEW_H
 #define HOME_VIEW_H
 
 #include "View.h"
+#include "EventMarks.h"
 #include "WeatherIcons.h"
 #include <ArduinoJson.h>
 #include "../network/Api.h"
+#include "../util/Calendar.h"
 #include "../util/LocalTime.h"
 #include "../util/ScenePicture.h"
 
@@ -23,6 +26,7 @@ private:
     static const int MAX_HOURS = 6;
     static const int MAX_HEADLINES = 3;
     static const int MAX_HIGHLIGHTS = 2;
+    static const int MAX_OCCASIONS = 3;
 
     struct Hour {
         String time;
@@ -35,6 +39,12 @@ private:
         String title;
         String source;
         String publishedAt;
+    };
+
+    // A birthday, anniversary or holiday that falls today
+    struct Occasion {
+        EventMarks::Kind kind;
+        String label;
     };
 
     // Date and when the data was built
@@ -75,6 +85,9 @@ private:
     Headline headlines[MAX_HEADLINES];
     int headlineCount;
 
+    Occasion occasions[MAX_OCCASIONS];  // usually none
+    int occasionCount = 0;
+
     // The scene is a picture of the current weather, drawn by the API. It is
     // kept between fetches; hasScene says whether it matches the data above.
     uint8_t* sceneData = nullptr;
@@ -84,6 +97,7 @@ private:
     static const int16_t STRIP_TOP = ScenePicture::HEIGHT;
     static const int16_t STRIP_BOTTOM = STRIP_TOP + 38;
     static const int16_t HEADLINES_TOP = 308;
+    static const int16_t BOX_LEFT = 608, BOX_WIDTH = 176;    // in line with tomorrow's weather
 
     bool dataFetched;   // true once any fetch has succeeded; old data stays on screen after a failed refresh
     bool lastFetchOk;   // result of the most recent fetch
@@ -285,9 +299,86 @@ private:
         }
     }
 
-    // Bottom: up to three headlines, each with its source and time. They
-    // share the space below top; titles get maxLines lines at most.
-    void drawHeadlines(EpdDisplay& display, int16_t top, int maxLines) {
+    // What falls on the day the data was built: birthdays and anniversaries
+    // from the API, then the holidays, which are worked out here.
+    void findOccasions(JsonVariantConst special) {
+        occasionCount = 0;
+        for (JsonObjectConst item : special.as<JsonArrayConst>()) {
+            if (occasionCount >= MAX_OCCASIONS) return;
+            occasions[occasionCount++] = {EventMarks::kindFrom(item["kind"] | ""), text(item["label"])};
+        }
+
+        struct tm built;
+        if (!LocalTime::fromIsoUtc(timestamp.c_str(), built)) return;
+        const char* names[Calendar::MAX_HOLIDAYS_PER_DAY];
+        const int holidays = Calendar::holidaysOn(
+            Calendar::dayNumber(built.tm_year + 1900, built.tm_mon + 1, built.tm_mday), names);
+        for (int i = 0; i < holidays && occasionCount < MAX_OCCASIONS; i++) {
+            occasions[occasionCount++] = {EventMarks::HOLIDAY, String(names[i])};
+        }
+    }
+
+    // Whether every word of the text fits on a line by itself.
+    bool wordsFit(EpdDisplay& display, const String& text, int16_t width) {
+        int start = 0;
+        while (start < (int)text.length()) {
+            int end = text.indexOf(' ', start);
+            if (end < 0) end = text.length();
+            if (textWidth(display, text.substring(start, end)) > width) return false;
+            start = end + 1;
+        }
+        return true;
+    }
+
+    // Beside the headlines, only on a day with an occasion: a red box, with
+    // one large picture above its name, or a row for each if there are more.
+    void drawOccasions(EpdDisplay& display, int16_t top) {
+        const int16_t bottom = 472;
+        const int16_t height = bottom - top;
+        const int16_t padding = 8;
+        display.fillRoundRect(BOX_LEFT, top, BOX_WIDTH, height, 6, GxEPD_RED);
+        display.setTextColor(GxEPD_WHITE);
+        String lines[3];
+
+        if (occasionCount == 1) {
+            const Occasion& occasion = occasions[0];
+            const int16_t room = BOX_WIDTH - 2 * padding;
+            display.setFont(&FreeSansBold12pt7b);
+            int16_t pitch = 25;
+            if (!wordsFit(display, occasion.label, room)) {
+                display.setFont(&FreeSansBold9pt7b);
+                pitch = 20;
+            }
+            const int count = wrapToWidth(display, occasion.label, room, lines, 3);
+            const int16_t scale = 2;
+            const int16_t picture = 20 * scale;
+            int16_t y = top + (height - picture - 10 - count * pitch) / 2;
+            EventMarks::draw(display, occasion.kind, BOX_LEFT + (BOX_WIDTH - 18 * scale) / 2, y, GxEPD_WHITE, GxEPD_RED, scale);
+            y += picture + 10;
+            for (int i = 0; i < count; i++) {
+                display.setCursor(BOX_LEFT + (BOX_WIDTH - (int16_t)textWidth(display, lines[i])) / 2, y + pitch - 7 + i * pitch);
+                display.print(lines[i].c_str());
+            }
+        } else {
+            const int16_t row = (height - 8) / occasionCount;
+            const int16_t textX = BOX_LEFT + padding + 18 + 9;
+            display.setFont(&FreeSansBold9pt7b);
+            for (int i = 0; i < occasionCount; i++) {
+                const int16_t middle = top + 4 + i * row + row / 2;
+                EventMarks::draw(display, occasions[i].kind, BOX_LEFT + padding, middle - 10, GxEPD_WHITE, GxEPD_RED);
+                const int count = wrapToWidth(display, occasions[i].label, BOX_LEFT + BOX_WIDTH - 6 - textX, lines, occasionCount > 2 ? 2 : 3);
+                for (int j = 0; j < count; j++) {
+                    display.setCursor(textX, middle + 6 - (count - 1) * 9 + j * 18);
+                    display.print(lines[j].c_str());
+                }
+            }
+        }
+        display.setTextColor(GxEPD_BLACK);
+    }
+
+    // Bottom: up to three headlines, each with its source and time, left of
+    // right. They share the space below top; titles get maxLines at most.
+    void drawHeadlines(EpdDisplay& display, int16_t top, int16_t right, int maxLines) {
         display.setTextColor(GxEPD_BLACK);
 
         if (headlineCount == 0) {
@@ -298,7 +389,7 @@ private:
         }
 
         const int16_t textX = 34;
-        const int16_t textWidthMax = 800 - 16 - textX;
+        const int16_t textWidthMax = right - textX;
         const int16_t slotHeight = (480 - top) / MAX_HEADLINES;
         const int16_t linePitch = 17;
 
@@ -360,7 +451,9 @@ public:
             }
             drawForecast(display, STRIP_BOTTOM + 7 + shift);
             drawRule(display, HEADLINES_TOP - 8 + shift);
-            drawHeadlines(display, HEADLINES_TOP - 4 + shift, shift > 0 ? 1 : 2);
+            const bool box = occasionCount > 0;
+            drawHeadlines(display, HEADLINES_TOP - 4 + shift, box ? BOX_LEFT - 16 : 800 - 16, shift > 0 ? 1 : 2);
+            if (box) drawOccasions(display, HEADLINES_TOP + 2 + shift);
 
             display.setFont();
         } while (display.nextPage());
@@ -393,6 +486,7 @@ public:
         updatedAt = text(doc["time"]);
         timestamp = text(doc["timestamp"]);
         contentHash = text(doc["contentHash"]);
+        findOccasions(doc["today"]);
 
         JsonObjectConst weather = doc["weather"];
         hasWeather = !weather.isNull();

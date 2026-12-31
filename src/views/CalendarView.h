@@ -9,6 +9,7 @@
 #define CALENDAR_VIEW_H
 
 #include "View.h"
+#include "EventMarks.h"
 #include <ArduinoJson.h>
 #include "../fonts/BigDigits.h"
 #include "../network/Api.h"
@@ -33,9 +34,9 @@ private:
     static const int MAX_SPECIAL_DAYS = 60;
     static const int MAX_PER_DAY = 5;           // holidays and special days together
 
-    // Each kind has its own mark, told apart by shape: a bar for a holiday,
-    // a gift for a birthday and a heart for an anniversary.
-    enum Kind { HOLIDAY, BIRTHDAY, ANNIVERSARY };
+    // Birthdays and anniversaries have the marks in EventMarks.h; a holiday
+    // has a red bar here.
+    typedef EventMarks::Kind Kind;
 
     struct Event {
         long day;
@@ -80,7 +81,7 @@ private:
         }
         const char* names[Calendar::MAX_HOLIDAYS_PER_DAY];
         const int holidays = Calendar::holidaysOn(day, names);
-        for (int i = 0; i < holidays && count < MAX_PER_DAY; i++) out[count++] = {day, HOLIDAY, String(names[i])};
+        for (int i = 0; i < holidays && count < MAX_PER_DAY; i++) out[count++] = {day, EventMarks::HOLIDAY, String(names[i])};
         return count;
     }
 
@@ -92,7 +93,7 @@ private:
         for (JsonObjectConst item : list.as<JsonArrayConst>()) {
             if (specialDayCount == MAX_SPECIAL_DAYS) break;
             const char* label = item["label"] | "";
-            const Kind kind = strcmp(item["kind"] | "", "anniversary") == 0 ? ANNIVERSARY : BIRTHDAY;
+            const Kind kind = EventMarks::kindFrom(item["kind"] | "");
             specialDays[specialDayCount++] = {item["month"] | 0, item["day"] | 0, kind, String(label)};
         }
     }
@@ -161,24 +162,6 @@ private:
         if (!onBlack) display.drawCircle(cx, cy, radius - 1, GxEPD_BLACK);
     }
 
-    // A wrapped gift, 18 wide and 20 tall.
-    void drawGift(EpdDisplay& display, int16_t x, int16_t y, uint16_t ink, uint16_t paper) {
-        display.drawCircle(x + 5, y + 3, 3, ink);           // the bow
-        display.drawCircle(x + 12, y + 3, 3, ink);
-        display.fillRect(x, y + 6, 18, 5, ink);             // the lid
-        display.fillRect(x + 1, y + 12, 16, 8, ink);        // the box
-        display.fillRect(x + 8, y + 6, 2, 14, paper);       // the ribbon
-    }
-
-    // A heart, 18 wide and 17 tall.
-    void drawHeart(EpdDisplay& display, int16_t x, int16_t y, uint16_t ink) {
-        display.fillCircle(x + 4, y + 4, 4, ink);
-        display.fillCircle(x + 13, y + 4, 4, ink);
-        display.fillRect(x + 4, y + 2, 10, 5, ink);
-        display.fillTriangle(x, y + 6, x + 17, y + 6, x + 8, y + 16, ink);
-        display.fillTriangle(x, y + 6, x + 17, y + 6, x + 9, y + 16, ink);
-    }
-
     // "Fri, Jan 1, in 2 days"
     String describe(long day) {
         const Calendar::Date date = Calendar::dateOf(day);
@@ -241,8 +224,8 @@ private:
 
         int16_t top = 292;
         for (int i = 0; i < eventCount; i++) {
-            if (events[i].kind == BIRTHDAY) drawGift(display, LEFT, top + 8, GxEPD_BLACK, GxEPD_WHITE);
-            else if (events[i].kind == ANNIVERSARY) drawHeart(display, LEFT, top + 10, GxEPD_RED);
+            if (events[i].kind == EventMarks::BIRTHDAY) EventMarks::drawGift(display, LEFT, top + 8, GxEPD_BLACK, GxEPD_WHITE);
+            else if (events[i].kind == EventMarks::ANNIVERSARY) EventMarks::drawHeart(display, LEFT, top + 10, GxEPD_RED);
             else display.fillRect(LEFT + 6, top, 5, 36, GxEPD_RED);
             display.setFont(&FreeSansBold9pt7b);
             drawText(display, fitText(display, events[i].name, GRID_LEFT - LEFT - 32), LEFT + 26, top + 13);
@@ -297,16 +280,16 @@ private:
                 drawMoon(display, moon[i], x + 16, y + 53, 9, isToday);
                 left += 23;
             }
-            if (marks[i] & (1 << BIRTHDAY)) {
-                drawGift(display, left, y + 43, isToday ? GxEPD_WHITE : GxEPD_BLACK, isToday ? GxEPD_BLACK : GxEPD_WHITE);
+            if (marks[i] & (1 << EventMarks::BIRTHDAY)) {
+                EventMarks::drawGift(display, left, y + 43, isToday ? GxEPD_WHITE : GxEPD_BLACK, isToday ? GxEPD_BLACK : GxEPD_WHITE);
                 left += 22;
             }
-            if (marks[i] & (1 << ANNIVERSARY)) {
-                drawHeart(display, left, y + 45, isToday ? GxEPD_WHITE : GxEPD_RED);
+            if (marks[i] & (1 << EventMarks::ANNIVERSARY)) {
+                EventMarks::drawHeart(display, left, y + 45, isToday ? GxEPD_WHITE : GxEPD_RED);
                 left += 22;
             }
             const int16_t room = x + CELL_WIDTH - 7 - left;
-            if ((marks[i] & (1 << HOLIDAY)) && room > 0) display.fillRect(left, y + 49, room, 8, GxEPD_RED);
+            if ((marks[i] & (1 << EventMarks::HOLIDAY)) && room > 0) display.fillRect(left, y + 49, room, 8, GxEPD_RED);
         }
     }
 
